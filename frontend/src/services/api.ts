@@ -40,10 +40,14 @@ apiClient.interceptors.request.use(
       url.includes('/auth/forgot-password') ||
       url.includes('/auth/reset-password') ||
       url.includes('/health');
+    const isPublicVerificationEndpoint =
+      url.includes('/boarding-passes/verify') ||
+      url.includes('/hotels/bookings/verify/') ||
+      url.includes('/tickets/verify/');
 
     const token = localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY);
 
-    if (isPublicAuthEndpoint && !token) {
+    if (isPublicVerificationEndpoint || (isPublicAuthEndpoint && !token)) {
       if (config.headers) {
         delete config.headers.Authorization;
         delete (config.headers as any)['Authorization'];
@@ -76,9 +80,12 @@ apiClient.interceptors.response.use(
         requestUrl.includes('/auth/register') ||
         requestUrl.includes('/auth/google') ||
         requestUrl.includes('/auth/forgot-password') ||
-        requestUrl.includes('/auth/reset-password');
+        requestUrl.includes('/auth/reset-password') ||
+        requestUrl.includes('/boarding-passes/verify') ||
+        requestUrl.includes('/hotels/bookings/verify/') ||
+        requestUrl.includes('/tickets/verify/');
 
-      // Only invalidate saved sessions when an AUTHENTICATED request receives 401 (expired/revoked token)
+      // A public QR scan must not invalidate an unrelated signed-in session.
       if (status === 401 && !isPublicAuthEndpoint) {
         localStorage.removeItem(TOKEN_KEY);
         localStorage.removeItem(REFRESH_TOKEN_KEY);

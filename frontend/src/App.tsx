@@ -25,6 +25,8 @@ const TicketPage = lazyWithRetry(() => import('./pages/TicketPage').then((m) => 
 const CheckInPage = lazyWithRetry(() => import('./pages/CheckInPage').then((m) => ({ default: m.CheckInPage })));
 const BoardingPassPage = lazyWithRetry(() => import('./pages/BoardingPassPage').then((m) => ({ default: m.BoardingPassPage })));
 const BoardingPassVerificationPage = lazyWithRetry(() => import('./pages/BoardingPassVerificationPage').then((m) => ({ default: m.BoardingPassVerificationPage })));
+const HotelVerificationPage = lazyWithRetry(() => import('./pages/HotelVerificationPage').then((m) => ({ default: m.HotelVerificationPage })));
+const TicketVerificationPage = lazyWithRetry(() => import('./pages/TicketVerificationPage').then((m) => ({ default: m.TicketVerificationPage })));
 const LoginPage = lazyWithRetry(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
 const RegisterPage = lazyWithRetry(() => import('./pages/RegisterPage').then((m) => ({ default: m.RegisterPage })));
 const OffersPage = lazyWithRetry(() => import('./pages/OffersPage').then((m) => ({ default: m.OffersPage })));
@@ -99,6 +101,8 @@ export default function App() {
                 <Route path="book/:flightId" element={<BookingPage />} />
                 <Route path="verify-pass" element={<BoardingPassVerificationPage />} />
                 <Route path="verify-pass/:token" element={<BoardingPassVerificationPage />} />
+                <Route path="verify/hotel/:token" element={<HotelVerificationPage />} />
+                <Route path="verify-ticket/:token" element={<TicketVerificationPage />} />
                 <Route path="verify-boarding-pass" element={<BoardingPassVerificationPage />} />
                 <Route path="verify-boarding-pass/:token" element={<BoardingPassVerificationPage />} />
                 <Route path="privacy-policy" element={<PrivacyPolicyPage />} />

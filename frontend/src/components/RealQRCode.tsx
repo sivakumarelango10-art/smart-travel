@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import QRCode from 'qrcode';
 
 interface RealQRCodeProps {
@@ -10,10 +10,7 @@ interface RealQRCodeProps {
   includeMargin?: boolean;
 }
 
-/**
- * Enterprise RealQRCode component that generates genuine, scannable
- * 2D matrix barcodes readable by iOS/Android camera apps, Google Lens, and airport scanners.
- */
+/** Renders a real, high-resolution QR code with a standards-sized quiet zone. */
 export const RealQRCode: React.FC<RealQRCodeProps> = ({
   value,
   size = 160,
@@ -22,50 +19,48 @@ export const RealQRCode: React.FC<RealQRCodeProps> = ({
   lightColor = '#ffffff',
   includeMargin = true,
 }) => {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [dataUrl, setDataUrl] = useState<string>('');
-  const [error, setError] = useState<boolean>(false);
+  const [dataUrl, setDataUrl] = useState('');
+  const [error, setError] = useState(false);
 
   useEffect(() => {
-    if (!value) return;
+    let active = true;
+    setDataUrl('');
+    setError(false);
 
-    QRCode.toDataURL(value, {
-      width: size * 2, // 2x resolution for retina and scanner precision
-      margin: includeMargin ? 2 : 1,
-      errorCorrectionLevel: 'M',
-      color: {
-        dark: darkColor,
-        light: lightColor,
-      },
+    if (!value || !value.trim()) {
+      setError(true);
+      return () => { active = false; };
+    }
+
+    QRCode.toDataURL(value.trim(), {
+      width: Math.max(384, size * 3),
+      margin: includeMargin ? 4 : 4,
+      errorCorrectionLevel: 'Q',
+      color: { dark: darkColor, light: lightColor },
     })
-      .then((url) => {
-        setDataUrl(url);
-        setError(false);
-      })
+      .then((url) => { if (active) setDataUrl(url); })
       .catch((err) => {
-        console.error('Failed to generate real QR code:', err);
-        setError(true);
+        console.error('QR code generation failed', err);
+        if (active) setError(true);
       });
+
+    return () => { active = false; };
   }, [value, size, darkColor, lightColor, includeMargin]);
 
-  if (error || !dataUrl) {
-    return (
-      <div
-        style={{ width: size, height: size }}
-        className={`bg-white rounded-xl flex items-center justify-center p-2 border border-slate-200 ${className}`}
-      >
-        <canvas ref={canvasRef} className="w-full h-full" />
-      </div>
-    );
-  }
-
-  return (
-    <img
-      src={dataUrl}
-      alt="Scannable Boarding Pass QR Code"
-      style={{ width: size, height: size }}
-      className={`rounded-xl block object-contain select-none shadow-sm ${className}`}
-      loading="eager"
-    />
+  if (error) return (
+    <div role="alert" aria-label="QR code unavailable" style={{ width: size, minHeight: size }}
+      className={`bg-white text-rose-700 rounded-xl flex items-center justify-center p-2 text-center text-[10px] font-semibold border border-rose-200 ${className}`}>
+      QR unavailable
+    </div>
   );
+
+  if (!dataUrl) return (
+    <div aria-label="Generating QR code" style={{ width: size, height: size }}
+      className={`bg-white rounded-xl animate-pulse border border-slate-200 ${className}`} />
+  );
+
+  return <img src={dataUrl} alt="Scannable QR code" aria-label="Scannable QR code"
+    style={{ width: size, height: size, imageRendering: 'pixelated' }}
+    className={`rounded-xl block object-contain select-none shadow-sm ${className}`}
+    loading="eager" decoding="sync" draggable={false} />;
 };
