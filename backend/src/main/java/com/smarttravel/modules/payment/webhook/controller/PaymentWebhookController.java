@@ -55,7 +55,7 @@ public class PaymentWebhookController {
                     .body(ApiResponse.<PaymentWebhookEvent>builder()
                             .success(false)
                             .message("Webhook reconciliation failed; provider retry is required")
-                            .data(processedEvent)
+                            .data(null)
                             .build());
         }
         return ResponseEntity.ok(ApiResponse.success("Webhook processed successfully", processedEvent));
