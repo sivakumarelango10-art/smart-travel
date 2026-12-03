@@ -38,7 +38,22 @@ public interface RazorpayPaymentGateway {
      * @param reason        Refund reason / note
      * @return Created Razorpay refund details
      */
-    com.smarttravel.modules.payment.gateway.dto.RazorpayRefundDto refundPayment(String paymentId, long amountInPaise, String reason);
+    /**
+     * Initiates or safely retries a refund. The same persisted idempotency key and
+     * identical request body must be reused when recovering from uncertain outcomes.
+     */
+    com.smarttravel.modules.payment.gateway.dto.RazorpayRefundDto refundPayment(
+            String paymentId, long amountInPaise, String reason, String idempotencyKey);
+
+    /**
+     * @deprecated Use the idempotent overload and persist its key with the refund record.
+     */
+    @Deprecated
+    default com.smarttravel.modules.payment.gateway.dto.RazorpayRefundDto refundPayment(
+            String paymentId, long amountInPaise, String reason) {
+        return refundPayment(paymentId, amountInPaise, reason,
+                "legacy_" + java.util.UUID.randomUUID());
+    }
 }
 
 
