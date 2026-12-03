@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smarttravel.common.exception.BadRequestException;
 import com.smarttravel.modules.payment.service.PaymentReconciliationService;
+import com.smarttravel.modules.payment.refund.service.RefundService;
 import com.smarttravel.modules.payment.model.Payment;
 import com.smarttravel.modules.payment.webhook.RazorpayWebhookVerifier;
 import com.smarttravel.modules.payment.webhook.model.PaymentWebhookEvent;
@@ -39,15 +40,26 @@ public class PaymentWebhookServiceImpl implements PaymentWebhookService {
     private final PaymentWebhookEventRepository webhookEventRepository;
     private final PaymentReconciliationService reconciliationService;
     private final ObjectMapper objectMapper;
+    private final RefundService refundService;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public PaymentWebhookServiceImpl(RazorpayWebhookVerifier webhookVerifier,
+                                     PaymentWebhookEventRepository webhookEventRepository,
+                                     PaymentReconciliationService reconciliationService,
+                                     ObjectMapper objectMapper,
+                                     RefundService refundService) {
+        this.webhookVerifier = webhookVerifier;
+        this.webhookEventRepository = webhookEventRepository;
+        this.reconciliationService = reconciliationService;
+        this.objectMapper = objectMapper;
+        this.refundService = refundService;
+    }
 
     public PaymentWebhookServiceImpl(RazorpayWebhookVerifier webhookVerifier,
                                      PaymentWebhookEventRepository webhookEventRepository,
                                      PaymentReconciliationService reconciliationService,
                                      ObjectMapper objectMapper) {
-        this.webhookVerifier = webhookVerifier;
-        this.webhookEventRepository = webhookEventRepository;
-        this.reconciliationService = reconciliationService;
-        this.objectMapper = objectMapper;
+        this(webhookVerifier, webhookEventRepository, reconciliationService, objectMapper, null);
     }
 
     @Override
@@ -90,6 +102,8 @@ public class PaymentWebhookServiceImpl implements PaymentWebhookService {
         long amount = 0L;
         String currency = null;
         String errorDescription = null;
+        String gatewayRefundId = null;
+        String gatewayRefundStatus = null;
 
         if (eventType.startsWith("payment.")) {
             JsonNode paymentEntity = root.path("payload").path("payment").path("entity");
@@ -99,6 +113,11 @@ public class PaymentWebhookServiceImpl implements PaymentWebhookService {
             String paymentCurrency = paymentEntity.path("currency").asText(null);
             currency = paymentCurrency != null && !paymentCurrency.isBlank() ? paymentCurrency : null;
             errorDescription = paymentEntity.path("error_description").asText(null);
+        } else if (eventType.startsWith("refund.")) {
+            JsonNode refundEntity = root.path("payload").path("refund").path("entity");
+            gatewayRefundId = refundEntity.path("id").asText(null);
+            razorpayPaymentId = refundEntity.path("payment_id").asText(null);
+            gatewayRefundStatus = refundEntity.path("status").asText(null);
         } else if (eventType.startsWith("order.")) {
             JsonNode orderEntity = root.path("payload").path("order").path("entity");
             JsonNode paymentEntity = root.path("payload").path("payment").path("entity");
@@ -191,6 +210,14 @@ public class PaymentWebhookServiceImpl implements PaymentWebhookService {
                 if (reconciled == null) {
                     throw new IllegalStateException("No internal payment record matches the failed payment webhook");
                 }
+                auditEvent.setProcessingStatus(WebhookProcessingStatus.PROCESSED);
+                auditEvent.setProcessedAt(Instant.now());
+            } else if ("refund.processed".equals(eventType)) {
+                if (refundService == null || gatewayRefundId == null || gatewayRefundId.isBlank()
+                        || gatewayRefundStatus == null || gatewayRefundStatus.isBlank()) {
+                    throw new IllegalStateException("Refund webhook is missing a refund service, refund ID, or provider status");
+                }
+                refundService.applyGatewayRefundStatus(gatewayRefundId, gatewayRefundStatus);
                 auditEvent.setProcessingStatus(WebhookProcessingStatus.PROCESSED);
                 auditEvent.setProcessedAt(Instant.now());
             } else {
