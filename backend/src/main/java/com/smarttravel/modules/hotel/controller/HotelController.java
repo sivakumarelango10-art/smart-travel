@@ -8,6 +8,7 @@ import com.smarttravel.modules.hotel.service.HotelService;
 import com.smarttravel.modules.hotel.service.SemanticHotelSearchService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -51,15 +52,29 @@ public class HotelController {
             @RequestParam(required = false) Integer minStars,
             @RequestParam(required = false) BigDecimal maxPrice,
             @RequestParam(defaultValue = "false") boolean only360,
-            @RequestParam(defaultValue = "12") int limit) {
+            @RequestParam(defaultValue = "12") int limit,
+            HttpServletRequest httpRequest) {
         if (semanticHotelSearchService == null) {
             return ResponseEntity.ok(ApiResponse.success("Semantic hotel search unavailable",
                     new SemanticHotelSearchResponse(query, "UNAVAILABLE", false, null, null, 0, 0L, java.util.List.of())));
         }
+        String clientKey = resolveClientRateKey(httpRequest);
         SemanticHotelSearchResponse response = semanticHotelSearchService.searchAndRerank(
-                query, city, airportCode, minStars, maxPrice, only360, limit
+                query, city, airportCode, minStars, maxPrice, only360, limit, clientKey
         );
         return ResponseEntity.ok(ApiResponse.success("Semantic hotel search completed", response));
+    }
+
+    private static String resolveClientRateKey(HttpServletRequest request) {
+        if (request == null) {
+            return "unknown";
+        }
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            int comma = forwarded.indexOf(',');
+            return (comma > 0 ? forwarded.substring(0, comma) : forwarded).trim();
+        }
+        return request.getRemoteAddr() != null ? request.getRemoteAddr() : "unknown";
     }
 
     @Operation(summary = "Search hotels by city, airport, stars, and/or price")
@@ -100,9 +115,9 @@ public class HotelController {
         return ResponseEntity.ok(ApiResponse.success("Room type retrieved", room));
     }
 
-    @Operation(summary = "Hold a room (reserve temporarily)")
+    @Operation(summary = "Hold a room (admin/internal operations only)")
     @PostMapping("/{hotelId}/rooms/{roomTypeId}/hold")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<RoomType>> holdRoom(
             @PathVariable String hotelId,
             @PathVariable String roomTypeId,
@@ -112,9 +127,9 @@ public class HotelController {
         return ResponseEntity.ok(ApiResponse.success("Room held successfully", held));
     }
 
-    @Operation(summary = "Release a held room")
+    @Operation(summary = "Release a held room (admin/internal operations only)")
     @PostMapping("/{hotelId}/rooms/{roomTypeId}/release")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<Void>> releaseRoom(
             @PathVariable String hotelId,
             @PathVariable String roomTypeId,

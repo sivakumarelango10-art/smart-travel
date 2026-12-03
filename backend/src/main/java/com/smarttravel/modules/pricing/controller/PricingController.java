@@ -87,9 +87,9 @@ public class PricingController {
         return ResponseEntity.ok(ApiResponse.success("Price history retrieved", history));
     }
 
-    @Operation(summary = "Record a price snapshot for a flight (triggers price capture)")
+    @Operation(summary = "Record a price snapshot for a flight (admin only)")
     @PostMapping("/flights/{flightId}/snapshot")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<String>> captureSnapshot(
             @PathVariable String flightId,
             @RequestParam(defaultValue = "ECONOMY") CabinClass cabinClass) {

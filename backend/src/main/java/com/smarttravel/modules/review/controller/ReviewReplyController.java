@@ -49,7 +49,7 @@ public class ReviewReplyController {
         ReviewReply reply = replyService.createReply(
                 reviewId,
                 userId,
-                request.userName() != null ? request.userName() : userName,
+                userName,
                 request.content()
         );
         return ResponseEntity.ok(ApiResponse.success("Reply submitted", reply));

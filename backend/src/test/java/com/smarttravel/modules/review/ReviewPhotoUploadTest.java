@@ -76,7 +76,7 @@ class ReviewPhotoUploadTest {
                 "file",
                 "cabin_view.jpg",
                 "image/jpeg",
-                "fake-jpeg-content".getBytes()
+                new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F'}
         );
 
         Review updated = reviewService.attachPhoto("rev-100", "user-alice", file, false);
@@ -96,14 +96,14 @@ class ReviewPhotoUploadTest {
                 "file",
                 "seat.png",
                 "image/png",
-                "png-bytes".getBytes()
+                new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00}
         );
 
         MockMultipartFile webpFile = new MockMultipartFile(
                 "file",
                 "meal.webp",
                 "image/webp",
-                "webp-bytes".getBytes()
+                new byte[]{'R', 'I', 'F', 'F', 0x00, 0x00, 0x00, 0x00, 'W', 'E', 'B', 'P'}
         );
 
         reviewService.attachPhoto("rev-100", "user-alice", pngFile, false);
@@ -174,10 +174,27 @@ class ReviewPhotoUploadTest {
                 "file",
                 "admin_audit.jpg",
                 "image/jpeg",
-                "admin-bytes".getBytes()
+                new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0}
         );
 
         Review updated = reviewService.attachPhoto("rev-100", "admin-user", file, true);
         assertThat(updated.getPhotos()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("Should reject SVG/HTML payload even when attacker spoofs image/png Content-Type")
+    void uploadSpoofedMimeMagicBytesMismatch_ThrowsBadRequest() {
+        when(reviewRepository.findById("rev-100")).thenReturn(Optional.of(sampleReview));
+
+        MockMultipartFile spoofed = new MockMultipartFile(
+                "file",
+                "xss.png",
+                "image/png",
+                "<svg onload=\"alert(1)\"></svg>".getBytes()
+        );
+
+        assertThatThrownBy(() -> reviewService.attachPhoto("rev-100", "user-alice", spoofed, false))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("magic bytes");
     }
 }

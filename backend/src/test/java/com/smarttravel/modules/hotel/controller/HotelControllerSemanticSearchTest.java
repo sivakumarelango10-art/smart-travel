@@ -90,7 +90,8 @@ class HotelControllerSemanticSearchTest {
                 any(),
                 any(),
                 anyBoolean(),
-                anyInt()
+                anyInt(),
+                any()
         )).thenReturn(mockResponse);
 
         mockMvc.perform(get("/v1/hotels/semantic-search")

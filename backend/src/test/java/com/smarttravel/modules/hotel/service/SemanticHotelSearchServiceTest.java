@@ -122,6 +122,31 @@ class SemanticHotelSearchServiceTest {
         assertEquals("h-spa", res.results().get(0).hotel().getId());
     }
 
+    @Test
+    @DisplayName("Rejects oversized semantic query (>300 chars) and rate-limits excessive AI bursts cleanly")
+    void testRejectsOversizedQueryAndRateLimitsAiCalls() {
+        MongoTemplate mongoTemplate = mock(MongoTemplate.class);
+        MongoAiModelClient aiClient = mock(MongoAiModelClient.class);
+        SemanticHotelSearchServiceImpl service = new SemanticHotelSearchServiceImpl(mongoTemplate, aiClient);
+
+        assertThrows(BadRequestException.class,
+                () -> service.searchAndRerank("a".repeat(301), null, null, null, null, false, 5, "1.2.3.4"));
+
+        Hotel h = buildHotel("h-1", "Airport Stay", "Delhi", "DEL", 5, List.of("Spa"), true);
+        when(mongoTemplate.find(any(Query.class), eq(Hotel.class))).thenReturn(List.of(h));
+        when(aiClient.isConfigured()).thenReturn(true);
+        when(aiClient.getEmbeddingModel()).thenReturn("voyage-3.5-lite");
+        when(aiClient.getRerankModel()).thenReturn("rerank-2.5-lite");
+        when(aiClient.rerank(anyString(), anyList(), anyInt())).thenReturn(List.of(new RerankHit(0, 0.9)));
+
+        for (int i = 0; i < 12; i++) {
+            assertTrue(service.searchAndRerank("query " + i, null, null, null, null, false, 5, "9.9.9.9").aiPowered());
+        }
+        SemanticHotelSearchResponse throttled = service.searchAndRerank("query 13", null, null, null, null, false, 5, "9.9.9.9");
+        assertFalse(throttled.aiPowered());
+        assertEquals("LEXICAL_FALLBACK", throttled.mode());
+    }
+
     private static Hotel buildHotel(String id, String name, String city, String airport, int stars, List<String> amenities, boolean breakfast) {
         return Hotel.builder()
                 .id(id)

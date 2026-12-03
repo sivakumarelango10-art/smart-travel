@@ -18,4 +18,16 @@ public interface SemanticHotelSearchService {
             boolean only360,
             int limit
     );
+
+    default SemanticHotelSearchResponse searchAndRerank(
+            String query,
+            String city,
+            String airportCode,
+            Integer minStars,
+            BigDecimal maxPrice,
+            boolean only360,
+            int limit,
+            String clientRateKey) {
+        return searchAndRerank(query, city, airportCode, minStars, maxPrice, only360, limit);
+    }
 }

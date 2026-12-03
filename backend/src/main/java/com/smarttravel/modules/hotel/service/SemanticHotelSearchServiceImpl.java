@@ -20,6 +20,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -29,6 +30,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
 /**
@@ -44,6 +46,9 @@ public class SemanticHotelSearchServiceImpl implements SemanticHotelSearchServic
     private static final Logger log = LoggerFactory.getLogger(SemanticHotelSearchServiceImpl.class);
     private static final int STAGE1_CANDIDATE_CAP = 25;
     private static final int MAX_QUERY_CACHE_SIZE = 200;
+    private static final int MAX_QUERY_LENGTH = 300;
+    private static final int MAX_AI_REQUESTS_PER_MINUTE_PER_CLIENT = 12;
+    private static final int MAX_RATE_BUCKETS = 2048;
 
     private static final Set<String> STOP_WORDS = Set.of(
             "hotel", "hotels", "stay", "stays", "resort", "resorts", "with", "near", "the", "and",
@@ -54,7 +59,15 @@ public class SemanticHotelSearchServiceImpl implements SemanticHotelSearchServic
     private final MongoAiModelClient aiClient;
 
     private final Map<String, CachedEmbedding> catalogEmbeddingCache = new ConcurrentHashMap<>();
-    private final Map<String, double[]> queryEmbeddingCache = new ConcurrentHashMap<>();
+    private final Map<String, double[]> queryEmbeddingCache = Collections.synchronizedMap(
+            new LinkedHashMap<>(MAX_QUERY_CACHE_SIZE + 1, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, double[]> eldest) {
+                    return size() > MAX_QUERY_CACHE_SIZE;
+                }
+            }
+    );
+    private final Map<String, RateBucket> clientAiRateBuckets = new ConcurrentHashMap<>();
 
     @Autowired
     public SemanticHotelSearchServiceImpl(MongoTemplate mongoTemplate, MongoAiModelClient aiClient) {
@@ -71,12 +84,28 @@ public class SemanticHotelSearchServiceImpl implements SemanticHotelSearchServic
             BigDecimal maxPrice,
             boolean only360,
             int limit) {
+        return searchAndRerank(query, city, airportCode, minStars, maxPrice, only360, limit, "default");
+    }
+
+    @Override
+    public SemanticHotelSearchResponse searchAndRerank(
+            String query,
+            String city,
+            String airportCode,
+            Integer minStars,
+            BigDecimal maxPrice,
+            boolean only360,
+            int limit,
+            String clientRateKey) {
         if (query == null || query.isBlank()) {
             throw new BadRequestException("Semantic search query must not be empty.");
         }
 
         long startMs = System.currentTimeMillis();
         String trimmedQuery = query.trim();
+        if (trimmedQuery.length() > MAX_QUERY_LENGTH) {
+            throw new BadRequestException("Semantic search query must not exceed " + MAX_QUERY_LENGTH + " characters.");
+        }
         int boundedLimit = Math.max(1, Math.min(limit, 25));
 
         List<Hotel> candidates = loadCandidateHotels(city, airportCode, minStars, maxPrice, only360);
@@ -93,7 +122,7 @@ public class SemanticHotelSearchServiceImpl implements SemanticHotelSearchServic
             );
         }
 
-        if (aiClient.isConfigured()) {
+        if (aiClient.isConfigured() && allowAiCallForClient(clientRateKey)) {
             try {
                 return executeAiPipeline(trimmedQuery, candidates, boundedLimit, startMs);
             } catch (Exception ex) {
@@ -227,11 +256,31 @@ public class SemanticHotelSearchServiceImpl implements SemanticHotelSearchServic
         if (result.isEmpty()) {
             throw new IllegalStateException("No embedding returned for query");
         }
-        if (queryEmbeddingCache.size() >= MAX_QUERY_CACHE_SIZE) {
-            queryEmbeddingCache.clear();
-        }
         queryEmbeddingCache.put(normalized, result.get(0));
         return result.get(0);
+    }
+
+    private boolean allowAiCallForClient(String clientRateKey) {
+        String key = (clientRateKey == null || clientRateKey.isBlank()) ? "default" : clientRateKey.trim();
+        long currentMinuteBucket = System.currentTimeMillis() / 60_000L;
+        if (clientAiRateBuckets.size() > MAX_RATE_BUCKETS) {
+            clientAiRateBuckets.clear();
+        }
+        RateBucket bucket = clientAiRateBuckets.compute(key, (k, existing) -> {
+            if (existing == null || existing.minuteBucket() != currentMinuteBucket) {
+                return new RateBucket(currentMinuteBucket, new AtomicInteger(1));
+            }
+            existing.count().incrementAndGet();
+            return existing;
+        });
+        boolean allowed = bucket.count().get() <= MAX_AI_REQUESTS_PER_MINUTE_PER_CLIENT;
+        if (!allowed) {
+            log.warn("Rate-limited semantic AI lookup for client key '{}'; serving lexical fallback", key);
+        }
+        return allowed;
+    }
+
+    private record RateBucket(long minuteBucket, AtomicInteger count) {
     }
 
     private List<Hotel> loadCandidateHotels(

@@ -343,4 +343,14 @@ class SecurityAccessTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401));
     }
+
+    @Test
+    @WithMockUser(roles = "USER")
+    @DisplayName("Regular customer cannot invoke admin-only direct room hold/release endpoints")
+    void testCustomerUserForbiddenFromDirectRoomHoldRelease() throws Exception {
+        mockMvc.perform(post("/api/v1/hotels/htl-hyd-01/rooms/rm-01/hold?roomCount=50"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/v1/hotels/htl-hyd-01/rooms/rm-01/release?roomCount=50"))
+                .andExpect(status().isForbidden());
+    }
 }

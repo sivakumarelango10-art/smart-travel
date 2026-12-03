@@ -57,17 +57,19 @@ public class HotelServiceImpl implements HotelService {
         boolean hasStars = minStars != null && minStars > 0;
         boolean hasPrice = maxPrice != null && maxPrice.compareTo(BigDecimal.ZERO) > 0;
 
+        String safeCity = hasCity ? escapeMongoRegex(city.trim()) : null;
+
         if (hasAirport && !hasCity && !hasStars && !hasPrice) {
             return hotelRepository.findByNearestAirportCodeAndActiveTrue(airportCode.toUpperCase().trim(), pageable);
         }
         if (hasCity && hasStars && !hasPrice && !hasAirport) {
-            return hotelRepository.searchByCityAndStars(city.trim(), minStars, pageable);
+            return hotelRepository.searchByCityAndStars(safeCity, minStars, pageable);
         }
         if (hasCity && hasPrice && !hasStars && !hasAirport) {
-            return hotelRepository.searchByCityAndMaxPrice(city.trim(), maxPrice, pageable);
+            return hotelRepository.searchByCityAndMaxPrice(safeCity, maxPrice, pageable);
         }
         if (hasCity && !hasStars && !hasPrice && !hasAirport) {
-            return hotelRepository.findByCityContainingIgnoreCaseAndActiveTrue(city.trim(), pageable);
+            return hotelRepository.findByCityContainingIgnoreCaseAndActiveTrue(safeCity, pageable);
         }
         if (!hasCity && !hasAirport && !hasStars && !hasPrice) {
             return hotelRepository.findByActiveTrueOrderByAverageRatingDesc(pageable);
@@ -223,6 +225,21 @@ public class HotelServiceImpl implements HotelService {
                 FindAndModifyOptions.options().returnNew(true),
                 Hotel.class
         );
+        if (updated != null && updated.getRoomTypes() != null) {
+            updated.getRoomTypes().stream()
+                    .filter(rt -> roomTypeId.equalsIgnoreCase(rt.getId()))
+                    .findFirst()
+                    .ifPresent(rt -> {
+                        if (rt.getTotalRooms() > 0 && rt.getAvailableRooms() > rt.getTotalRooms()) {
+                            mongoTemplate.updateFirst(
+                                    Query.query(Criteria.where("_id").is(hotelId).and("roomTypes.id").is(roomTypeId)),
+                                    new Update().set("roomTypes.$.availableRooms", rt.getTotalRooms()),
+                                    Hotel.class
+                            );
+                            rt.setAvailableRooms(rt.getTotalRooms());
+                        }
+                    });
+        }
         log.info("Released {} room(s) for hotel {} room type {}", roomCount, hotelId, roomTypeId);
 
         if (hotelRoomWebSocketPublisher != null && updated != null) {
@@ -268,5 +285,21 @@ public class HotelServiceImpl implements HotelService {
         hotel.setActive(false);
         hotelRepository.save(hotel);
         log.info("Hotel {} soft-deleted", hotelId);
+    }
+
+    private static String escapeMongoRegex(String input) {
+        if (input == null || input.isEmpty()) {
+            return "";
+        }
+        String bounded = input.length() > 100 ? input.substring(0, 100) : input;
+        StringBuilder sb = new StringBuilder(bounded.length() + 8);
+        for (int i = 0; i < bounded.length(); i++) {
+            char c = bounded.charAt(i);
+            if ("\\^$.|?*+()[]{}".indexOf(c) >= 0) {
+                sb.append('\\');
+            }
+            sb.append(c);
+        }
+        return sb.toString();
     }
 }

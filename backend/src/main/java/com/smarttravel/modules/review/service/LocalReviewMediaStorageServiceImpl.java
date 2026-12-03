@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -63,12 +64,18 @@ public class LocalReviewMediaStorageServiceImpl implements ReviewMediaStorageSer
             throw new BadRequestException("Invalid photo format. Only JPG, PNG, and WebP images are allowed.");
         }
 
-        String originalFilename = file.getOriginalFilename();
-        String extension = getFileExtension(originalFilename, contentType);
+        byte[] fileBytes;
+        try {
+            fileBytes = file.getBytes();
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to read uploaded photo bytes: " + e.getMessage(), e);
+        }
+
+        String verifiedExtension = verifyImageMagicBytesAndResolveExtension(fileBytes, contentType.toLowerCase());
 
         // Clean review ID for safe file prefixing
         String sanitizedReviewId = (reviewId != null ? reviewId.replaceAll("[^a-zA-Z0-9_-]", "") : "general");
-        String uniqueFilename = "rev_" + sanitizedReviewId + "_" + UUID.randomUUID() + extension;
+        String uniqueFilename = "rev_" + sanitizedReviewId + "_" + UUID.randomUUID() + verifiedExtension;
 
         try {
             Path targetPath = this.storageDirectory.resolve(uniqueFilename).normalize();
@@ -78,7 +85,7 @@ public class LocalReviewMediaStorageServiceImpl implements ReviewMediaStorageSer
                 throw new BadRequestException("Invalid file path encountered during storage");
             }
 
-            Files.copy(file.getInputStream(), targetPath, StandardCopyOption.REPLACE_EXISTING);
+            Files.copy(new ByteArrayInputStream(fileBytes), targetPath, StandardCopyOption.REPLACE_EXISTING);
             log.info("Stored photo for review ID '{}' as safe file '{}'", reviewId, uniqueFilename);
 
             return uniqueFilename;
@@ -144,18 +151,40 @@ public class LocalReviewMediaStorageServiceImpl implements ReviewMediaStorageSer
         }
     }
 
-    private String getFileExtension(String originalFilename, String contentType) {
-        if (originalFilename != null && originalFilename.contains(".")) {
-            String ext = originalFilename.substring(originalFilename.lastIndexOf(".")).toLowerCase();
-            if (ext.equals(".jpg") || ext.equals(".jpeg") || ext.equals(".png") || ext.equals(".webp")) {
-                return ext;
-            }
+    private String verifyImageMagicBytesAndResolveExtension(byte[] bytes, String contentType) {
+        if (bytes == null || bytes.length < 4) {
+            throw new BadRequestException("Uploaded photo file is invalid or corrupted");
         }
 
-        return switch (contentType.toLowerCase()) {
-            case "image/png" -> ".png";
-            case "image/webp" -> ".webp";
-            default -> ".jpg";
-        };
+        boolean isJpeg = bytes.length >= 3
+                && (bytes[0] & 0xFF) == 0xFF
+                && (bytes[1] & 0xFF) == 0xD8
+                && (bytes[2] & 0xFF) == 0xFF;
+
+        boolean isPng = bytes.length >= 8
+                && (bytes[0] & 0xFF) == 0x89
+                && bytes[1] == 0x50
+                && bytes[2] == 0x4E
+                && bytes[3] == 0x47
+                && bytes[4] == 0x0D
+                && bytes[5] == 0x0A
+                && bytes[6] == 0x1A
+                && bytes[7] == 0x0A;
+
+        boolean isWebp = bytes.length >= 12
+                && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+                && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P';
+
+        if (isJpeg && (contentType.equals("image/jpeg") || contentType.equals("image/jpg"))) {
+            return ".jpg";
+        }
+        if (isPng && contentType.equals("image/png")) {
+            return ".png";
+        }
+        if (isWebp && contentType.equals("image/webp")) {
+            return ".webp";
+        }
+
+        throw new BadRequestException("Invalid photo content. File magic bytes do not match an allowed image format.");
     }
 }

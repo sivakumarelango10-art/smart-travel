@@ -118,4 +118,36 @@ class HotelServiceTest {
         assertThatThrownBy(() -> hotelService.holdRoom("hotel-01", "room-01", 1))
                 .isInstanceOf(BadRequestException.class);
     }
+
+    @Test
+    @DisplayName("searchHotels escapes MongoDB regex metacharacters to prevent ReDoS/503 crashes")
+    void testSearchHotels_EscapesMongoRegexMetacharacters() {
+        when(hotelRepository.findByCityContainingIgnoreCaseAndActiveTrue("\\(\\(", PageRequest.of(0, 10)))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        Page<Hotel> result = hotelService.searchHotels("((", null, null, null, PageRequest.of(0, 10));
+
+        assertThat(result).isEmpty();
+        verify(hotelRepository).findByCityContainingIgnoreCaseAndActiveTrue("\\(\\(", PageRequest.of(0, 10));
+    }
+
+    @Test
+    @DisplayName("releaseRoom clamps availableRooms so it never exceeds totalRooms")
+    void testReleaseRoom_ClampsToTotalRooms() {
+        RoomType overReleased = RoomType.builder()
+                .id("room-01")
+                .totalRooms(10)
+                .availableRooms(25)
+                .build();
+        Hotel updated = Hotel.builder().id("hotel-01").roomTypes(List.of(overReleased)).build();
+
+        when(mongoTemplate.findAndModify(
+                any(Query.class), any(Update.class), any(FindAndModifyOptions.class), eq(Hotel.class)))
+                .thenReturn(updated);
+
+        hotelService.releaseRoom("hotel-01", "room-01", 20);
+
+        verify(mongoTemplate).updateFirst(any(Query.class), any(Update.class), eq(Hotel.class));
+        assertThat(overReleased.getAvailableRooms()).isEqualTo(10);
+    }
 }

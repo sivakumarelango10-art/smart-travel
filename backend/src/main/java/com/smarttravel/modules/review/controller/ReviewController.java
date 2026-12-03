@@ -161,6 +161,8 @@ public class ReviewController {
         String contentType = reviewService.getPhotoContentType(filename);
         return ResponseEntity.ok()
                 .header(org.springframework.http.HttpHeaders.CONTENT_TYPE, contentType)
+                .header("X-Content-Type-Options", "nosniff")
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "inline")
                 .header(org.springframework.http.HttpHeaders.CACHE_CONTROL, "public, max-age=86400")
                 .body(bytes);
     }
