@@ -2,6 +2,8 @@ package com.smarttravel.modules.payment.webhook.controller;
 
 import com.smarttravel.common.response.ApiResponse;
 import com.smarttravel.modules.payment.webhook.model.PaymentWebhookEvent;
+import com.smarttravel.modules.payment.webhook.model.WebhookProcessingStatus;
+import org.springframework.http.HttpStatus;
 import com.smarttravel.modules.payment.webhook.service.PaymentWebhookService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -44,6 +46,16 @@ public class PaymentWebhookController {
             @RequestHeader(value = "X-Razorpay-Signature", required = false) String signatureHeader) {
 
         PaymentWebhookEvent processedEvent = paymentWebhookService.handleWebhook(rawPayloadBytes, signatureHeader);
+        if (processedEvent.getProcessingStatus() == WebhookProcessingStatus.FAILED) {
+            // Acknowledge only successfully reconciled events. A 5xx response asks
+            // Razorpay to retry transient failures instead of silently losing a payment.
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(ApiResponse.<PaymentWebhookEvent>builder()
+                            .success(false)
+                            .message("Webhook reconciliation failed; provider retry is required")
+                            .data(processedEvent)
+                            .build());
+        }
         return ResponseEntity.ok(ApiResponse.success("Webhook processed successfully", processedEvent));
     }
 }
