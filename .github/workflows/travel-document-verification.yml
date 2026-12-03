@@ -1,0 +1,47 @@
+name: Travel document verification tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/travel-document-verification.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/travel-document-verification.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verification-regression-tests:
+    runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:7.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Run QR and travel-document regression tests
+        working-directory: backend
+        run: >-
+          ./mvnw --batch-mode --no-transfer-progress
+          -Dtest=QrCodePngGeneratorTest,BoardingPassVerificationControllerTest,BoardingPassScannerFlowIntegrationTest,BoardingPassPdfServiceTest,TicketServiceTest,TicketPdfServiceTest,HotelBookingServiceTest
+          test
