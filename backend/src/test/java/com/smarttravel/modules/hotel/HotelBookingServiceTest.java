@@ -253,4 +253,31 @@ class HotelBookingServiceTest {
         verify(hotelService).holdRoom("htl-dxb-01", "rm-01", 1);
         verify(hotelService).releaseRoom("htl-dxb-01", "rm-01", 1);
     }
+
+    @Test
+    @DisplayName("cancelBooking gives zero monetary refund for unpaid PENDING reservation while releasing rooms")
+    void testCancelUnpaidPendingBookingZeroRefund() {
+        HotelBooking unpaidPending = HotelBooking.builder()
+                .id("hbk-pending")
+                .bookingReference("HTL-PEND1")
+                .userId("usr-alice")
+                .hotelId("htl-dxb-01")
+                .roomTypeId("rm-01")
+                .roomCount(1)
+                .checkInDate(LocalDate.now().plusDays(15))
+                .checkOutDate(LocalDate.now().plusDays(17))
+                .totalAmount(new BigDecimal("22400.00"))
+                .status(BookingStatus.PENDING)
+                .paymentStatus("PENDING")
+                .build();
+
+        when(hotelBookingRepository.findById("hbk-pending")).thenReturn(Optional.of(unpaidPending));
+        when(hotelBookingRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        HotelBookingDto.HotelBookingResponse res = hotelBookingService.cancelBooking("hbk-pending", "usr-alice", "Changed mind");
+
+        assertThat(res.status()).isEqualTo(BookingStatus.CANCELLED);
+        assertThat(res.refundAmount()).isEqualByComparingTo("0.00");
+        verify(hotelService).releaseRoom("htl-dxb-01", "rm-01", 1);
+    }
 }

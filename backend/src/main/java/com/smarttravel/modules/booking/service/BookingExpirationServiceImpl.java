@@ -4,6 +4,9 @@ import com.mongodb.client.result.UpdateResult;
 import com.smarttravel.modules.booking.model.Booking;
 import com.smarttravel.modules.booking.model.BookingStatus;
 import com.smarttravel.modules.booking.repository.BookingRepository;
+import com.smarttravel.modules.hotel.model.HotelBooking;
+import com.smarttravel.modules.hotel.repository.HotelBookingRepository;
+import com.smarttravel.modules.hotel.service.HotelService;
 import com.smarttravel.modules.payment.model.Payment;
 import com.smarttravel.modules.payment.model.PaymentStatus;
 import com.smarttravel.modules.payment.repository.PaymentRepository;
@@ -34,6 +37,8 @@ public class BookingExpirationServiceImpl implements BookingExpirationService {
     private final PaymentStateMachine paymentStateMachine;
     private final MongoTemplate mongoTemplate;
     private final com.smarttravel.modules.flight.service.SeatMapService seatMapService;
+    private final HotelBookingRepository hotelBookingRepository;
+    private final HotelService hotelService;
 
     @org.springframework.beans.factory.annotation.Autowired
     public BookingExpirationServiceImpl(BookingRepository bookingRepository,
@@ -41,13 +46,26 @@ public class BookingExpirationServiceImpl implements BookingExpirationService {
                                         PaymentRepository paymentRepository,
                                         PaymentStateMachine paymentStateMachine,
                                         MongoTemplate mongoTemplate,
-                                        @org.springframework.beans.factory.annotation.Autowired(required = false) @org.springframework.context.annotation.Lazy com.smarttravel.modules.flight.service.SeatMapService seatMapService) {
+                                        @org.springframework.beans.factory.annotation.Autowired(required = false) @org.springframework.context.annotation.Lazy com.smarttravel.modules.flight.service.SeatMapService seatMapService,
+                                        @org.springframework.beans.factory.annotation.Autowired(required = false) HotelBookingRepository hotelBookingRepository,
+                                        @org.springframework.beans.factory.annotation.Autowired(required = false) @org.springframework.context.annotation.Lazy HotelService hotelService) {
         this.bookingRepository = bookingRepository;
         this.reservationService = reservationService;
         this.paymentRepository = paymentRepository;
         this.paymentStateMachine = paymentStateMachine;
         this.mongoTemplate = mongoTemplate;
         this.seatMapService = seatMapService;
+        this.hotelBookingRepository = hotelBookingRepository;
+        this.hotelService = hotelService;
+    }
+
+    public BookingExpirationServiceImpl(BookingRepository bookingRepository,
+                                        FlightInventoryReservationService reservationService,
+                                        PaymentRepository paymentRepository,
+                                        PaymentStateMachine paymentStateMachine,
+                                        MongoTemplate mongoTemplate,
+                                        com.smarttravel.modules.flight.service.SeatMapService seatMapService) {
+        this(bookingRepository, reservationService, paymentRepository, paymentStateMachine, mongoTemplate, seatMapService, null, null);
     }
 
     public BookingExpirationServiceImpl(BookingRepository bookingRepository,
@@ -55,33 +73,48 @@ public class BookingExpirationServiceImpl implements BookingExpirationService {
                                         PaymentRepository paymentRepository,
                                         PaymentStateMachine paymentStateMachine,
                                         MongoTemplate mongoTemplate) {
-        this(bookingRepository, reservationService, paymentRepository, paymentStateMachine, mongoTemplate, null);
+        this(bookingRepository, reservationService, paymentRepository, paymentStateMachine, mongoTemplate, null, null, null);
     }
 
     @Override
     public int expireOverdueBookings() {
         Instant now = Instant.now();
-        List<Booking> overdueBookings = bookingRepository.findByStatusAndExpiresAtBefore(BookingStatus.PENDING, now);
-
-        if (overdueBookings.isEmpty()) {
-            return 0;
-        }
-
-        log.info("Found {} overdue PENDING bookings eligible for expiration", overdueBookings.size());
         int expiredCount = 0;
 
-        for (Booking booking : overdueBookings) {
-            try {
-                boolean expired = expireSingleBooking(booking);
-                if (expired) {
-                    expiredCount++;
+        List<Booking> overdueBookings = bookingRepository.findByStatusAndExpiresAtBefore(BookingStatus.PENDING, now);
+        if (!overdueBookings.isEmpty()) {
+            log.info("Found {} overdue PENDING flight bookings eligible for expiration", overdueBookings.size());
+            for (Booking booking : overdueBookings) {
+                try {
+                    if (expireSingleBooking(booking)) {
+                        expiredCount++;
+                    }
+                } catch (Exception ex) {
+                    log.error("Failed to process expiration for booking ID: {}. Continuing.", booking.getId(), ex);
                 }
-            } catch (Exception ex) {
-                log.error("Failed to process expiration for booking ID: {}. Continuing with remaining bookings.", booking.getId(), ex);
             }
         }
 
-        log.info("Successfully expired {} out of {} overdue bookings", expiredCount, overdueBookings.size());
+        if (hotelBookingRepository != null) {
+            List<HotelBooking> overdueHotelBookings =
+                    hotelBookingRepository.findByStatusAndExpiresAtBefore(BookingStatus.PENDING, now);
+            if (!overdueHotelBookings.isEmpty()) {
+                log.info("Found {} overdue PENDING hotel bookings eligible for expiration", overdueHotelBookings.size());
+                for (HotelBooking hb : overdueHotelBookings) {
+                    try {
+                        if (expireSingleHotelBooking(hb)) {
+                            expiredCount++;
+                        }
+                    } catch (Exception ex) {
+                        log.error("Failed to process expiration for hotel booking ID: {}. Continuing.", hb.getId(), ex);
+                    }
+                }
+            }
+        }
+
+        if (expiredCount > 0) {
+            log.info("Successfully expired {} overdue bookings (flights & hotels)", expiredCount);
+        }
         return expiredCount;
     }
 
@@ -91,10 +124,16 @@ public class BookingExpirationServiceImpl implements BookingExpirationService {
             return false;
         }
         Booking booking = bookingRepository.findById(bookingId).orElse(null);
-        if (booking == null) {
-            return false;
+        if (booking != null) {
+            return expireSingleBooking(booking);
         }
-        return expireSingleBooking(booking);
+        if (hotelBookingRepository != null) {
+            HotelBooking hb = hotelBookingRepository.findById(bookingId).orElse(null);
+            if (hb != null) {
+                return expireSingleHotelBooking(hb);
+            }
+        }
+        return false;
     }
 
     private boolean expireSingleBooking(Booking booking) {
@@ -141,8 +180,53 @@ public class BookingExpirationServiceImpl implements BookingExpirationService {
         }
 
         // 3. Mark active payments for this booking as EXPIRED
+        expirePaymentsForBooking(booking.getId());
+
+        return true;
+    }
+
+    private boolean expireSingleHotelBooking(HotelBooking hotelBooking) {
+        if (mongoTemplate != null) {
+            Query query = Query.query(
+                    Criteria.where("_id").is(hotelBooking.getId())
+                            .and("status").is(BookingStatus.PENDING)
+            );
+            Update update = new Update()
+                    .set("status", BookingStatus.EXPIRED)
+                    .set("paymentStatus", "EXPIRED")
+                    .set("updatedAt", Instant.now());
+
+            UpdateResult result = mongoTemplate.updateFirst(query, update, HotelBooking.class);
+            if (result.getModifiedCount() == 0) {
+                log.info("HotelBooking ID: {} is no longer PENDING (concurrently updated). Skipping room release.", hotelBooking.getId());
+                return false;
+            }
+        } else if (hotelBooking.getStatus() != BookingStatus.PENDING) {
+            return false;
+        } else {
+            hotelBooking.setStatus(BookingStatus.EXPIRED);
+            hotelBooking.setPaymentStatus("EXPIRED");
+            hotelBooking.setUpdatedAt(Instant.now());
+            hotelBookingRepository.save(hotelBooking);
+        }
+
+        if (hotelService != null) {
+            try {
+                hotelService.releaseRoom(hotelBooking.getHotelId(), hotelBooking.getRoomTypeId(), hotelBooking.getRoomCount());
+                log.info("HotelBooking ID: {} (ref: {}) EXPIRED. Released {} room(s) for hotel ID: {}",
+                        hotelBooking.getId(), hotelBooking.getBookingReference(), hotelBooking.getRoomCount(), hotelBooking.getHotelId());
+            } catch (Exception ex) {
+                log.error("Failed to release room inventory for expired hotel booking ID: {}", hotelBooking.getId(), ex);
+            }
+        }
+
+        expirePaymentsForBooking(hotelBooking.getId());
+        return true;
+    }
+
+    private void expirePaymentsForBooking(String bookingId) {
         try {
-            List<Payment> payments = paymentRepository.findByBookingId(booking.getId());
+            List<Payment> payments = paymentRepository.findByBookingId(bookingId);
             for (Payment p : payments) {
                 if (paymentStateMachine.isValidTransition(p.getPaymentStatus(), PaymentStatus.EXPIRED)) {
                     p.setPaymentStatus(PaymentStatus.EXPIRED);
@@ -152,9 +236,7 @@ public class BookingExpirationServiceImpl implements BookingExpirationService {
                 }
             }
         } catch (Exception ex) {
-            log.warn("Non-fatal: Error updating payment status to EXPIRED for booking ID: {}", booking.getId(), ex);
+            log.warn("Non-fatal: Error updating payment status to EXPIRED for booking ID: {}", bookingId, ex);
         }
-
-        return true;
     }
 }

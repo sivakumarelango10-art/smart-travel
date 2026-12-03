@@ -51,6 +51,7 @@ export const MyBookingsPage: React.FC = () => {
   const [hotelCancelReason, setHotelCancelReason] = useState<string>('Personal schedule change');
   const [hotelCancelLoading, setHotelCancelLoading] = useState<boolean>(false);
   const [invoiceModalBooking, setInvoiceModalBooking] = useState<HotelBooking | null>(null);
+  const [payingHotelId, setPayingHotelId] = useState<string | null>(null);
 
   // Flight Cancellation & Refund Modal state
   const [cancellingBooking, setCancellingBooking] = useState<Booking | null>(null);
@@ -218,6 +219,75 @@ export const MyBookingsPage: React.FC = () => {
       notify('Hotel Cancellation Failed', err?.message || 'Please try again.', 'ERROR');
     } finally {
       setHotelCancelLoading(false);
+    }
+  };
+
+  const handleCompletePendingHotelPayment = async (hb: HotelBooking) => {
+    try {
+      setPayingHotelId(hb.id);
+      if (!(window as any).Razorpay) {
+        await new Promise<void>((resolve, reject) => {
+          const script = document.createElement('script');
+          script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+          script.async = true;
+          script.onload = () => resolve();
+          script.onerror = () => reject(new Error('Failed to load Razorpay Checkout SDK'));
+          document.body.appendChild(script);
+        });
+      }
+
+      const orderRes = await paymentService.createPaymentOrder({
+        bookingId: hb.id,
+        notes: `Hotel booking ${hb.bookingReference}`,
+      });
+      const order = orderRes.data;
+      if (!orderRes.success || !order?.razorpayOrderId) {
+        throw new Error(orderRes.message || 'Unable to create Razorpay payment order');
+      }
+
+      const rzp = new (window as any).Razorpay({
+        key: order.keyId || order.razorpayKeyId || (import.meta.env.VITE_RAZORPAY_KEY_ID as string) || '',
+        amount: order.amount,
+        currency: order.currency || 'INR',
+        name: 'SmartTravel Hotels',
+        description: `${hb.hotelName} (${hb.bookingReference})`,
+        order_id: order.razorpayOrderId,
+        prefill: {
+          name: hb.primaryGuestName,
+          email: hb.primaryGuestEmail,
+          contact: hb.primaryGuestPhone || '9876543210',
+        },
+        theme: { color: '#F59E0B' },
+        modal: {
+          ondismiss: () => setPayingHotelId(null),
+        },
+        handler: async (response: any) => {
+          try {
+            const verifyRes = await paymentService.verifyPayment({
+              razorpayOrderId: response.razorpay_order_id,
+              razorpayPaymentId: response.razorpay_payment_id,
+              razorpaySignature: response.razorpay_signature,
+            });
+            if (!verifyRes.success) {
+              throw new Error(verifyRes.message || 'Payment verification failed');
+            }
+            notify('Hotel Payment Confirmed', `Reservation ${hb.bookingReference} is now confirmed!`, 'SUCCESS');
+            await fetchHotelBookings();
+          } catch (verifyErr: any) {
+            notify('Payment Verification Failed', verifyErr?.message || 'Unable to confirm hotel payment.', 'ERROR');
+          } finally {
+            setPayingHotelId(null);
+          }
+        },
+      });
+      rzp.on('payment.failed', (resp: any) => {
+        notify('Payment Failed', resp?.error?.description || 'Gateway declined payment.', 'ERROR');
+        setPayingHotelId(null);
+      });
+      rzp.open();
+    } catch (err: any) {
+      notify('Payment Error', err?.message || 'Could not initiate hotel payment.', 'ERROR');
+      setPayingHotelId(null);
     }
   };
 
@@ -776,13 +846,29 @@ export const MyBookingsPage: React.FC = () => {
                       <div className="flex flex-wrap items-center gap-2">
                         {/* Complete Payment CTA for PENDING bookings */}
                         {isPending && (
-                          <Link
-                            to={`/hotels/${hb.hotelId}`}
-                            className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-black font-extrabold text-xs flex items-center gap-1.5 shadow-glow-gold transition-transform hover:scale-105"
+                          <button
+                            type="button"
+                            disabled={payingHotelId === hb.id}
+                            onClick={() => handleCompletePendingHotelPayment(hb)}
+                            className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-black font-extrabold text-xs flex items-center gap-1.5 shadow-glow-gold transition-transform hover:scale-105 cursor-pointer disabled:opacity-50"
                           >
-                            <CreditCard className="w-3.5 h-3.5" />
-                            <span>Complete Payment</span>
-                          </Link>
+                            {payingHotelId === hb.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <CreditCard className="w-3.5 h-3.5" />
+                            )}
+                            <span>{payingHotelId === hb.id ? 'Opening Razorpay...' : 'Complete Payment'}</span>
+                          </button>
+                        )}
+
+                        {isPending && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenHotelCancelModal(hb)}
+                            className="px-3.5 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs font-bold border border-rose-500/20 transition cursor-pointer"
+                          >
+                            Release Hold
+                          </button>
                         )}
 
                         <Link

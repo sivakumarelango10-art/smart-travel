@@ -99,6 +99,8 @@ public class HotelBooking {
 
     private BigDecimal refundAmount = BigDecimal.ZERO;
 
+    private Instant expiresAt;
+
     @CreatedDate
     private Instant createdAt;
 
@@ -150,6 +152,7 @@ public class HotelBooking {
         public Builder cancelledAt(Instant cancelledAt) { b.cancelledAt = cancelledAt; return this; }
         public Builder cancellationReason(String cancellationReason) { b.cancellationReason = cancellationReason; return this; }
         public Builder refundAmount(BigDecimal refundAmount) { b.refundAmount = refundAmount; return this; }
+        public Builder expiresAt(Instant expiresAt) { b.expiresAt = expiresAt; return this; }
         public Builder createdAt(Instant createdAt) { b.createdAt = createdAt; return this; }
         public Builder updatedAt(Instant updatedAt) { b.updatedAt = updatedAt; return this; }
 
@@ -263,6 +266,9 @@ public class HotelBooking {
 
     public BigDecimal getRefundAmount() { return refundAmount; }
     public void setRefundAmount(BigDecimal refundAmount) { this.refundAmount = refundAmount; }
+
+    public Instant getExpiresAt() { return expiresAt; }
+    public void setExpiresAt(Instant expiresAt) { this.expiresAt = expiresAt; }
 
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }

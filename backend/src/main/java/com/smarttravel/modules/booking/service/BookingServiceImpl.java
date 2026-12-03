@@ -153,7 +153,22 @@ public class BookingServiceImpl implements BookingService {
             throw new BadRequestException("Duplicate seat selection within the passenger list");
         }
 
-        // 2. Determine base price for the selected cabin
+        // 2. Validate price freeze upfront (before reserving seats so invalid freezes cannot leak seat inventory)
+        com.smarttravel.modules.pricing.model.PriceFreeze freeze = null;
+        if (request.getPriceFreezeId() != null && !request.getPriceFreezeId().isBlank() && priceFreezeService != null) {
+            freeze = priceFreezeService.getFreezeById(request.getPriceFreezeId(), userId);
+            if (freeze.getStatus() != com.smarttravel.modules.pricing.model.PriceFreezeStatus.ACTIVE || freeze.isExpired()) {
+                throw new BadRequestException("The specified price freeze is expired or no longer active");
+            }
+            if (!flight.getId().equals(freeze.getFlightId()) || cabinClass != freeze.getCabinClass()) {
+                throw new BadRequestException("Price freeze does not match the requested flight or cabin class");
+            }
+            if (freeze.getPassengerCount() > 0 && passengerCount > freeze.getPassengerCount()) {
+                throw new BadRequestException("Price freeze covers at most " + freeze.getPassengerCount() + " passenger(s)");
+            }
+        }
+
+        // Determine base price for the selected cabin
         BigDecimal basePrice = resolveBasePrice(flight, cabinClass);
 
         // 3. Atomically reserve cabin inventory
@@ -163,17 +178,9 @@ public class BookingServiceImpl implements BookingService {
             throw new ConflictException("Insufficient seat availability for the selected cabin: " + cabinClass);
         }
 
-        // 4. Calculate itemized price snapshot (or use active price freeze if provided)
+        // 4. Calculate itemized price snapshot (or use validated active price freeze)
         FareBreakdownDto fareSnapshot;
-        if (request.getPriceFreezeId() != null && !request.getPriceFreezeId().isBlank() && priceFreezeService != null) {
-            com.smarttravel.modules.pricing.model.PriceFreeze freeze =
-                    priceFreezeService.getFreezeById(request.getPriceFreezeId(), userId);
-            if (freeze.getStatus() != com.smarttravel.modules.pricing.model.PriceFreezeStatus.ACTIVE || freeze.isExpired()) {
-                throw new BadRequestException("The specified price freeze is expired or no longer active");
-            }
-            if (!flight.getId().equals(freeze.getFlightId()) || cabinClass != freeze.getCabinClass()) {
-                throw new BadRequestException("Price freeze does not match the requested flight or cabin class");
-            }
+        if (freeze != null) {
             BigDecimal totalLocked = freeze.getLockedPricePerPassenger().multiply(BigDecimal.valueOf(passengerCount));
             BigDecimal baseLocked = freeze.getBasePriceAtFreeze() != null ? freeze.getBasePriceAtFreeze().multiply(BigDecimal.valueOf(passengerCount)) : totalLocked.multiply(new BigDecimal("0.8"));
             BigDecimal taxLocked = totalLocked.subtract(baseLocked);

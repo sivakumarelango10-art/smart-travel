@@ -379,26 +379,24 @@ export const RecommendationsSection: React.FC<RecommendationsSectionProps> = ({
           </div>
 
           {showCategoryFilters && (
-            <div className="flex flex-wrap items-center p-1 bg-[#14161F] border border-white/10 rounded-xl shadow-lg max-w-full">
+            <div className="flex items-center p-1 bg-[#14161F] border border-white/10 rounded-xl shadow-lg">
               <button
                 type="button"
                 onClick={() => setFilter('ALL')}
-                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer ${
-                  filter === 'ALL'
-                    ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-black shadow-glow-gold'
-                    : 'text-slate-300 hover:text-white'
-                }`}
+                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer ${filter === 'ALL'
+                  ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-black shadow-glow-gold'
+                  : 'text-slate-300 hover:text-white'
+                  }`}
               >
                 All Picks
               </button>
               <button
                 type="button"
                 onClick={() => setFilter('FLIGHTS')}
-                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition flex items-center gap-1.5 cursor-pointer ${
-                  filter === 'FLIGHTS'
-                    ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-black shadow-glow-gold'
-                    : 'text-slate-300 hover:text-white'
-                }`}
+                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition flex items-center gap-1.5 cursor-pointer ${filter === 'FLIGHTS'
+                  ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-black shadow-glow-gold'
+                  : 'text-slate-300 hover:text-white'
+                  }`}
               >
                 <Plane className={`w-3.5 h-3.5 ${filter === 'FLIGHTS' ? 'text-black' : 'text-amber-400'}`} />
                 Flights
@@ -406,11 +404,10 @@ export const RecommendationsSection: React.FC<RecommendationsSectionProps> = ({
               <button
                 type="button"
                 onClick={() => setFilter('HOTELS')}
-                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition flex items-center gap-1.5 cursor-pointer ${
-                  filter === 'HOTELS'
-                    ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-black shadow-glow-gold'
-                    : 'text-slate-300 hover:text-white'
-                }`}
+                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition flex items-center gap-1.5 cursor-pointer ${filter === 'HOTELS'
+                  ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-black shadow-glow-gold'
+                  : 'text-slate-300 hover:text-white'
+                  }`}
               >
                 <HotelIcon className={`w-3.5 h-3.5 ${filter === 'HOTELS' ? 'text-black' : 'text-amber-400'}`} />
                 Hotels
@@ -418,11 +415,10 @@ export const RecommendationsSection: React.FC<RecommendationsSectionProps> = ({
               <button
                 type="button"
                 onClick={() => setFilter('DESTINATIONS')}
-                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition flex items-center gap-1.5 cursor-pointer ${
-                  filter === 'DESTINATIONS'
-                    ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-black shadow-glow-gold'
-                    : 'text-slate-300 hover:text-white'
-                }`}
+                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition flex items-center gap-1.5 cursor-pointer ${filter === 'DESTINATIONS'
+                  ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-black shadow-glow-gold'
+                  : 'text-slate-300 hover:text-white'
+                  }`}
               >
                 <Compass className={`w-3.5 h-3.5 ${filter === 'DESTINATIONS' ? 'text-black' : 'text-amber-400'}`} />
                 Destinations
@@ -605,11 +601,10 @@ export const RecommendationsSection: React.FC<RecommendationsSectionProps> = ({
                         <button
                           type="button"
                           onClick={(e) => handleFeedback(item, 'HELPFUL', e)}
-                          className={`p-1.5 rounded-lg transition cursor-pointer flex items-center gap-1 text-[10px] font-bold ${
-                            currentFeedback === 'HELPFUL'
-                              ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 shadow-glow-emerald'
-                              : 'bg-[#1C1F2E] hover:bg-white/10 text-slate-400 hover:text-white border border-white/5'
-                          }`}
+                          className={`p-1.5 rounded-lg transition cursor-pointer flex items-center gap-1 text-[10px] font-bold ${currentFeedback === 'HELPFUL'
+                            ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 shadow-glow-emerald'
+                            : 'bg-[#1C1F2E] hover:bg-white/10 text-slate-400 hover:text-white border border-white/5'
+                            }`}
                           title="Mark as helpful"
                         >
                           <ThumbsUp className="w-3 h-3" />
@@ -619,11 +614,10 @@ export const RecommendationsSection: React.FC<RecommendationsSectionProps> = ({
                         <button
                           type="button"
                           onClick={(e) => handleFeedback(item, 'NOT_RELEVANT', e)}
-                          className={`p-1.5 rounded-lg transition cursor-pointer flex items-center gap-1 text-[10px] font-bold ${
-                            currentFeedback === 'NOT_RELEVANT'
-                              ? 'bg-rose-500/20 text-rose-400 border border-rose-500/40'
-                              : 'bg-[#1C1F2E] hover:bg-white/10 text-slate-400 hover:text-white border border-white/5'
-                          }`}
+                          className={`p-1.5 rounded-lg transition cursor-pointer flex items-center gap-1 text-[10px] font-bold ${currentFeedback === 'NOT_RELEVANT'
+                            ? 'bg-rose-500/20 text-rose-400 border border-rose-500/40'
+                            : 'bg-[#1C1F2E] hover:bg-white/10 text-slate-400 hover:text-white border border-white/5'
+                            }`}
                           title="Not relevant to me"
                         >
                           <ThumbsDown className="w-3 h-3" />

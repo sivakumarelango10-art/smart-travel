@@ -5,6 +5,9 @@ import com.smarttravel.modules.booking.model.Booking;
 import com.smarttravel.modules.booking.model.BookingStatus;
 import com.smarttravel.modules.booking.repository.BookingRepository;
 import com.smarttravel.modules.flight.model.CabinClass;
+import com.smarttravel.modules.hotel.model.HotelBooking;
+import com.smarttravel.modules.hotel.repository.HotelBookingRepository;
+import com.smarttravel.modules.hotel.service.HotelService;
 import com.smarttravel.modules.payment.model.Payment;
 import com.smarttravel.modules.payment.model.PaymentStatus;
 import com.smarttravel.modules.payment.repository.PaymentRepository;
@@ -163,5 +166,43 @@ class BookingExpirationServiceTest {
 
         assertThat(expiredCount).isEqualTo(1);
         verify(reservationService).releaseSeats("fl-200", CabinClass.BUSINESS, 1);
+    }
+
+    @Test
+    @DisplayName("Expire Overdue Hotel Bookings: Transitions PENDING hotel booking to EXPIRED and releases room hold")
+    void testExpireOverdueHotelBookings_ReleasesRooms() {
+        HotelBookingRepository hotelBookingRepo = mock(HotelBookingRepository.class);
+        HotelService hotelService = mock(HotelService.class);
+        BookingExpirationServiceImpl hotelEnabledService = new BookingExpirationServiceImpl(
+                bookingRepository, reservationService, paymentRepository, paymentStateMachine,
+                mongoTemplate, null, hotelBookingRepo, hotelService
+        );
+
+        HotelBooking overdueHotel = HotelBooking.builder()
+                .id("hbk-exp-1")
+                .bookingReference("HTL-EXP1")
+                .hotelId("htl-1")
+                .roomTypeId("rm-1")
+                .roomCount(2)
+                .status(BookingStatus.PENDING)
+                .expiresAt(Instant.now().minusSeconds(60))
+                .build();
+
+        when(bookingRepository.findByStatusAndExpiresAtBefore(eq(BookingStatus.PENDING), any(Instant.class)))
+                .thenReturn(List.of());
+        when(hotelBookingRepo.findByStatusAndExpiresAtBefore(eq(BookingStatus.PENDING), any(Instant.class)))
+                .thenReturn(List.of(overdueHotel));
+
+        UpdateResult successResult = mock(UpdateResult.class);
+        when(successResult.getModifiedCount()).thenReturn(1L);
+        when(mongoTemplate.updateFirst(any(Query.class), any(org.springframework.data.mongodb.core.query.UpdateDefinition.class), eq(HotelBooking.class)))
+                .thenReturn(successResult);
+        when(paymentRepository.findByBookingId("hbk-exp-1")).thenReturn(List.of(activePayment));
+
+        int expiredCount = hotelEnabledService.expireOverdueBookings();
+
+        assertThat(expiredCount).isEqualTo(1);
+        verify(hotelService).releaseRoom("htl-1", "rm-1", 2);
+        assertThat(activePayment.getPaymentStatus()).isEqualTo(PaymentStatus.EXPIRED);
     }
 }

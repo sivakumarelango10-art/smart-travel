@@ -7,6 +7,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.mongodb.repository.MongoRepository;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -21,4 +23,6 @@ public interface HotelBookingRepository extends MongoRepository<HotelBooking, St
     boolean existsByBookingReference(String bookingReference);
 
     long countByUserId(String userId);
+
+    List<HotelBooking> findByStatusAndExpiresAtBefore(BookingStatus status, Instant now);
 }

@@ -430,4 +430,41 @@ class BookingServiceTest {
         BookingCancelRequest parsed = mapper.readValue("{\"cancellationReason\":\"Flight rescheduled\"}", BookingCancelRequest.class);
         assertEquals("Flight rescheduled", parsed.getReason());
     }
+
+    @Test
+    @DisplayName("Create booking rejects invalid price freeze passenger count before reserving seats")
+    void testCreateBooking_RejectsFreezeBeforeReservingSeats() {
+        com.smarttravel.modules.pricing.service.PriceFreezeService freezeService =
+                org.mockito.Mockito.mock(com.smarttravel.modules.pricing.service.PriceFreezeService.class);
+        BookingServiceImpl serviceWithFreeze = new BookingServiceImpl(
+                bookingRepository, flightRepository, reservationService, fareCalculationService,
+                stateMachine, pnrGenerator, bookingMapper, null,
+                null, null, freezeService, null, null, null
+        );
+
+        com.smarttravel.modules.pricing.model.PriceFreeze freeze = com.smarttravel.modules.pricing.model.PriceFreeze.builder()
+                .id("frz-1")
+                .userId("user-1")
+                .flightId("fl-123")
+                .cabinClass(CabinClass.ECONOMY)
+                .passengerCount(1)
+                .lockedPricePerPassenger(new BigDecimal("4500.00"))
+                .status(com.smarttravel.modules.pricing.model.PriceFreezeStatus.ACTIVE)
+                .expiresAt(Instant.now().plusSeconds(600))
+                .build();
+
+        BookingCreateRequest request = BookingCreateRequest.builder()
+                .flightId("fl-123")
+                .cabinClass(CabinClass.ECONOMY)
+                .passengers(List.of(samplePassengerDto, samplePassengerDto))
+                .priceFreezeId("frz-1")
+                .build();
+
+        when(flightRepository.findByIdAndActiveTrue("fl-123")).thenReturn(Optional.of(sampleFlight));
+        when(freezeService.getFreezeById("frz-1", "user-1")).thenReturn(freeze);
+
+        assertThrows(BadRequestException.class,
+                () -> serviceWithFreeze.createBooking(request, "user-1", "john.doe@example.com"));
+        verify(reservationService, never()).reserveSeats(anyString(), any(CabinClass.class), anyInt());
+    }
 }

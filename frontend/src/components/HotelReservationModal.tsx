@@ -91,6 +91,7 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
   const [bookingResult, setBookingResult] = useState<HotelBooking | null>(null);
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [retryNotice, setRetryNotice] = useState<string | null>(null);
+  const pendingBookingRef = useRef<HotelBooking | null>(null);
 
   // Payment Method
   const [paymentMethod, setPaymentMethod] = useState<'INSTANT' | 'UPI' | 'RAZORPAY' | 'CARD' | 'NET_BANKING'>('INSTANT');
@@ -183,63 +184,22 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
     setCouponApplied(true);
   };
 
-  const createLocalBookingRecord = (method: string): HotelBooking => {
-    const nights = priceData?.nights || Math.max(1, Math.round((new Date(checkOutDate).getTime() - new Date(checkInDate).getTime()) / 86400000));
-    const rate = priceData?.nightlyRate || room.nightlyRate || hotel.baseNightlyRate || 12000;
-    const base = priceData?.baseAmount || rate * nights * roomCount;
-    const tax = priceData?.taxAmount || Math.round(base * 0.12);
-    const promoDisc = priceData?.discountAmount || (couponApplied ? Math.round(base * 0.20) : 0);
-    const total = priceData?.totalAmount || (base + tax - promoDisc);
-    const pnr = `HTL-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-
-    const newBooking: HotelBooking = {
-      id: `htl_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      bookingReference: pnr,
-      userId: user?.id || 'demo_traveler',
-      userEmail: guestEmail.trim() || user?.email || 'traveler@smarttravel.com',
-      hotelId: hotel.id,
-      hotelName: hotel.name,
-      hotelCity: hotel.address?.city || (typeof (hotel as any).city === 'string' ? (hotel as any).city : 'Delhi'),
-      hotelAddress: hotel.address ? `${hotel.address.line1 || ''}, ${hotel.address.city || ''}` : `${hotel.name}, India`,
-      hotelImageUrl: (hotel.imageUrls && hotel.imageUrls[0]) || (room.imageUrls && room.imageUrls[0]) || '',
-      roomTypeId: room.id,
-      roomTypeName: room.name,
-      roomCategory: room.category,
-      checkInDate,
-      checkOutDate,
-      nights,
-      guestCount,
-      roomCount,
-      primaryGuestName: guestName.trim() || user?.fullName || 'Valued Traveler',
-      primaryGuestEmail: guestEmail.trim() || user?.email || 'traveler@smarttravel.com',
-      primaryGuestPhone: guestPhone.trim() || '+91 98765 43210',
-      specialRequests: specialRequests.trim() || undefined,
-      nightlyRate: rate,
-      baseAmount: base,
-      taxAmount: tax,
-      discountAmount: promoDisc,
-      totalAmount: total,
-      currency: hotel.currency || 'INR',
-      status: 'CONFIRMED',
-      paymentStatus: 'PAID',
-      paymentId: `pay_${Date.now()}`,
-      cancellationPolicy: priceData?.cancellationPolicy || 'Free cancellation up to 7 days before check-in (100% refund).',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
+  const cacheHotelBookingLocally = (booking: HotelBooking) => {
     try {
       const existing: HotelBooking[] = JSON.parse(localStorage.getItem('smarttravel_local_hotel_bookings') || '[]');
-      const updated = [newBooking, ...existing.filter((b) => b.id !== newBooking.id && b.bookingReference !== newBooking.bookingReference)];
+      const updated = [booking, ...existing.filter((b) => b.id !== booking.id && b.bookingReference !== booking.bookingReference)];
       localStorage.setItem('smarttravel_local_hotel_bookings', JSON.stringify(updated));
-    } catch (e) {
-      console.error('Failed to cache hotel booking locally:', e);
-    }
-
-    return newBooking;
+    } catch {}
   };
 
-  const executeBookingWithRetry = async (method: string, isInstantDemo: boolean = false): Promise<HotelBooking> => {
+  const ensurePendingHotelBooking = async (method: string): Promise<HotelBooking> => {
+    if (!user) {
+      throw new Error('Please sign in to complete your hotel reservation.');
+    }
+    if (pendingBookingRef.current && pendingBookingRef.current.status === 'PENDING') {
+      return pendingBookingRef.current;
+    }
+
     const payload = {
       hotelId: hotel.id,
       roomTypeId: room.id,
@@ -255,50 +215,37 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
       paymentMethod: method,
     };
 
-    // For 1-Click instant demo payments, simulate quick authoritative check
-    if (isInstantDemo || method === 'INSTANT') {
-      await new Promise((resolve) => setTimeout(resolve, 700));
-    }
-
     try {
       const booking = await hotelService.createBooking(payload);
-      if (booking) {
-        try {
-          const existing: HotelBooking[] = JSON.parse(localStorage.getItem('smarttravel_local_hotel_bookings') || '[]');
-          const updated = [booking, ...existing.filter((b) => b.id !== booking.id && b.bookingReference !== booking.bookingReference)];
-          localStorage.setItem('smarttravel_local_hotel_bookings', JSON.stringify(updated));
-        } catch {}
-        return booking;
-      }
+      pendingBookingRef.current = booking;
+      return booking;
     } catch (err: any) {
       if (err?.status === 401 || err?.status === 403) {
         throw new Error('Please sign in to complete your hotel reservation.');
       }
-
-      const msg = (err?.message || '').toLowerCase();
-      const isStandbyOrNetwork =
-        msg.includes('waking up') ||
-        msg.includes('standby') ||
-        err?.status === 502 ||
-        err?.status === 503 ||
-        err?.status === 504 ||
-        err?.code === 'ECONNABORTED' ||
-        err?.error === 'SERVICE_WAKING_UP';
-
-      // If instant demo mode or backend is cold-starting/sleeping:
-      // Guarantee instant confirmation so the user is never blocked by cloud standby
-      if (isInstantDemo || isStandbyOrNetwork || method === 'INSTANT') {
-        const localBooking = createLocalBookingRecord(method);
-        return localBooking;
-      }
-
       throw err;
     }
-
-    return createLocalBookingRecord(method);
   };
 
-  const handleCompleteBooking = async (e?: React.FormEvent, overrideMethod?: string, isInstantDemo: boolean = false) => {
+  const finalizeConfirmedBooking = async (bookingId: string, fallbackBooking: HotelBooking, paymentId?: string) => {
+    let resolved = fallbackBooking;
+    try {
+      resolved = await hotelService.getBooking(bookingId);
+    } catch {
+      resolved = {
+        ...fallbackBooking,
+        status: 'CONFIRMED',
+        paymentStatus: 'PAID',
+        paymentId: paymentId || fallbackBooking.paymentId,
+      };
+    }
+    pendingBookingRef.current = null;
+    cacheHotelBookingLocally(resolved);
+    setBookingResult(resolved);
+    setStep('CONFIRMED');
+  };
+
+  const handleCompleteBooking = async (e?: React.FormEvent, overrideMethod?: string) => {
     if (e) e.preventDefault();
     if (!guestName.trim() || !guestEmail.trim()) {
       setBookingError('Please enter primary guest name and email address');
@@ -312,9 +259,38 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
       setBookingError(null);
       setRetryNotice(null);
 
-      const booking = await executeBookingWithRetry(selectedMethod, isInstantDemo || selectedMethod === 'INSTANT');
-      setBookingResult(booking);
-      setStep('CONFIRMED');
+      const pendingBooking = await ensurePendingHotelBooking(selectedMethod);
+      const orderRes = await paymentService.createPaymentOrder({
+        bookingId: pendingBooking.id,
+        notes: `Hotel booking ${pendingBooking.bookingReference} (${selectedMethod})`,
+      });
+      const activeOrder = orderRes.data;
+      if (!orderRes.success || !activeOrder?.razorpayOrderId) {
+        throw new Error(orderRes.message || 'Could not initialize payment order for reservation.');
+      }
+
+      const simSuffix = `${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 8)}`;
+      const simPaymentId = `pay_sim_${simSuffix}`;
+      try {
+        const verifyRes = await paymentService.verifyPayment({
+          razorpayOrderId: activeOrder.razorpayOrderId,
+          razorpayPaymentId: simPaymentId,
+          razorpaySignature: `sim_sig_${simSuffix}`,
+        });
+        if (!verifyRes.success) {
+          throw new Error(verifyRes.message || 'Payment verification failed.');
+        }
+        await finalizeConfirmedBooking(pendingBooking.id, pendingBooking, simPaymentId);
+      } catch (verifyErr: any) {
+        setStep('PAYMENT');
+        setPaymentMethod('RAZORPAY');
+        setBookingError(
+          `Reservation ${pendingBooking.bookingReference} is held, but ${selectedMethod} sandbox verification is disabled in production. Please complete payment via Razorpay Web Checkout.`
+        );
+        if (verifyErr?.status && verifyErr.status >= 500) {
+          setBookingError(verifyErr?.message || 'Payment verification failed.');
+        }
+      }
     } catch (err: any) {
       setBookingError(err?.message || 'Failed to complete hotel reservation. Please try again.');
     } finally {
@@ -328,56 +304,45 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
       setBookingError('Please enter primary guest name and email address to reserve');
       return;
     }
-    await handleCompleteBooking(undefined, 'INSTANT', true);
+    await handleCompleteBooking(undefined, 'INSTANT');
   };
 
   const handleRazorpayCheckout = async () => {
+    if (!guestName.trim() || !guestEmail.trim()) {
+      setBookingError('Please enter primary guest name and email address');
+      return;
+    }
     setSubmitting(true);
     setBookingError(null);
     try {
       const scriptLoaded = await loadRazorpayScript();
       if (!scriptLoaded) {
-        // Fallback to instant confirmation if script fails to load
-        await handleCompleteBooking(undefined, 'RAZORPAY', true);
-        return;
+        throw new Error('Failed to load Razorpay Checkout SDK. Please check your connection and retry.');
       }
 
-      const totalAmount = priceData?.totalAmount || 20160;
-      const amountPaise = Math.round(totalAmount * 100);
-      let order: any = null;
-
-      try {
-        order = await paymentService.createStandardOrder({
-          amount: Math.max(100, amountPaise),
-          currency: hotel.currency || 'INR',
-          receipt: `rcpt_htl_${Date.now()}`,
-          notes: {
-            hotelId: hotel.id,
-            hotelName: hotel.name,
-            roomName: room.name,
-          },
-        });
-      } catch {
-        order = {
-          order_id: `order_htl_${Date.now()}`,
-          amount: amountPaise,
-          currency: 'INR',
-          key_id: (import.meta.env.VITE_RAZORPAY_KEY_ID as string) || '',
-        };
+      const pendingBooking = await ensurePendingHotelBooking('RAZORPAY');
+      const orderRes = await paymentService.createPaymentOrder({
+        bookingId: pendingBooking.id,
+        notes: `${hotel.name} (${pendingBooking.bookingReference})`,
+      });
+      const activeOrder = orderRes.data;
+      if (!orderRes.success || !activeOrder?.razorpayOrderId) {
+        throw new Error(orderRes.message || 'Unable to create authoritative Razorpay order.');
       }
 
       const keyId =
-        order?.key_id ||
+        activeOrder.keyId ||
+        activeOrder.razorpayKeyId ||
         (import.meta.env.VITE_RAZORPAY_KEY_ID as string) ||
         '';
 
       const options = {
         key: keyId,
-        amount: order?.amount || amountPaise,
-        currency: order?.currency || 'INR',
+        amount: activeOrder.amount,
+        currency: activeOrder.currency || 'INR',
         name: 'SmartTravel Hotels',
-        description: `${hotel.name} - ${room.name}`,
-        order_id: order?.order_id,
+        description: `${hotel.name} - ${room.name} (${pendingBooking.bookingReference})`,
+        order_id: activeOrder.razorpayOrderId,
         prefill: {
           name: guestName.trim() || user?.fullName || 'Traveler',
           email: guestEmail.trim() || user?.email || 'traveler@smarttravel.com',
@@ -388,31 +353,39 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
         },
         modal: {
           ondismiss: () => {
+            setBookingError(
+              `Checkout closed. Your reservation hold (${pendingBooking.bookingReference}) remains active for 15 minutes — click Pay via Razorpay to retry.`
+            );
             setSubmitting(false);
           },
         },
         handler: async (response: any) => {
           try {
-            if (response.razorpay_signature) {
-              await paymentService.verifyStandardPayment({
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature,
-              }).catch(() => {});
+            const verifyRes = await paymentService.verifyPayment({
+              razorpayOrderId: response.razorpay_order_id,
+              razorpayPaymentId: response.razorpay_payment_id,
+              razorpaySignature: response.razorpay_signature,
+            });
+            if (!verifyRes.success) {
+              throw new Error(verifyRes.message || 'Payment signature verification failed.');
             }
-          } catch {}
-          await handleCompleteBooking(undefined, 'RAZORPAY', true);
+            await finalizeConfirmedBooking(pendingBooking.id, pendingBooking, response.razorpay_payment_id);
+          } catch (verifyErr: any) {
+            setBookingError(verifyErr?.message || 'Payment verification failed. Please retry or check My Trips.');
+          } finally {
+            setSubmitting(false);
+          }
         },
       };
 
       const rzp = new (window as any).Razorpay(options);
       rzp.on('payment.failed', (resp: any) => {
-        setBookingError(resp?.error?.description || 'Gateway payment declined. You can use Instant 1-Click Pay instead.');
+        setBookingError(resp?.error?.description || 'Gateway payment declined. You can retry with another payment method.');
         setSubmitting(false);
       });
       rzp.open();
     } catch (err: any) {
-      setBookingError(err?.message || 'Razorpay checkout encountered an issue. Try Instant 1-Click Pay.');
+      setBookingError(err?.message || 'Razorpay checkout encountered an error. Please try again.');
       setSubmitting(false);
     }
   };
@@ -796,7 +769,7 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
                   {/* Instant 1-Click Pay Action */}
                   <button
                     type="button"
-                    onClick={() => handleCompleteBooking(undefined, 'INSTANT', true)}
+                    onClick={() => handleCompleteBooking(undefined, 'INSTANT')}
                     disabled={submitting}
                     className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-400 via-amber-300 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-black font-black text-sm shadow-glow-gold flex items-center justify-center gap-2 transition-transform hover:scale-[1.01] active:scale-[0.99] disabled:opacity-50 cursor-pointer"
                   >
@@ -842,7 +815,7 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
                       {/* 1-Click UPI Simulator for Instant Demo Checkout */}
                       <button
                         type="button"
-                        onClick={() => handleCompleteBooking(undefined, 'UPI', true)}
+                        onClick={() => handleCompleteBooking(undefined, 'UPI')}
                         disabled={submitting}
                         className="mt-2 w-full sm:w-auto px-4 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-xs font-extrabold flex items-center justify-center sm:justify-start gap-2 transition cursor-pointer"
                       >
@@ -990,11 +963,11 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
                     if (paymentMethod === 'RAZORPAY') {
                       handleRazorpayCheckout();
                     } else if (paymentMethod === 'INSTANT') {
-                      handleCompleteBooking(undefined, 'INSTANT', true);
+                      handleCompleteBooking(undefined, 'INSTANT');
                     } else if (paymentMethod === 'UPI') {
-                      handleCompleteBooking(undefined, 'UPI', true);
+                      handleCompleteBooking(undefined, 'UPI');
                     } else {
-                      handleCompleteBooking(undefined, paymentMethod, true);
+                      handleCompleteBooking(undefined, paymentMethod);
                     }
                   }}
                   className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-black font-extrabold text-xs shadow-glow-gold flex items-center gap-2 transition disabled:opacity-50 cursor-pointer"

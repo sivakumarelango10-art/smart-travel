@@ -4,6 +4,9 @@ import com.smarttravel.modules.booking.model.Booking;
 import com.smarttravel.modules.booking.model.BookingStatus;
 import com.smarttravel.modules.booking.repository.BookingRepository;
 import com.smarttravel.modules.booking.service.BookingStateMachine;
+import com.smarttravel.modules.hotel.model.HotelBooking;
+import com.smarttravel.modules.hotel.repository.HotelBookingRepository;
+import com.smarttravel.modules.notification.service.NotificationService;
 import com.smarttravel.modules.payment.model.Payment;
 import com.smarttravel.modules.payment.model.PaymentStatus;
 import com.smarttravel.modules.payment.repository.PaymentRepository;
@@ -37,6 +40,8 @@ public class PaymentReconciliationServiceImpl implements PaymentReconciliationSe
     private final MongoTemplate mongoTemplate;
     private final com.smarttravel.modules.ticket.service.TicketService ticketService;
     private final com.smarttravel.modules.flight.service.SeatMapService seatMapService;
+    private final HotelBookingRepository hotelBookingRepository;
+    private final NotificationService notificationService;
 
     @Autowired
     public PaymentReconciliationServiceImpl(PaymentRepository paymentRepository,
@@ -45,7 +50,9 @@ public class PaymentReconciliationServiceImpl implements PaymentReconciliationSe
                                             BookingStateMachine bookingStateMachine,
                                             @Autowired(required = false) MongoTemplate mongoTemplate,
                                             @org.springframework.context.annotation.Lazy @Autowired(required = false) com.smarttravel.modules.ticket.service.TicketService ticketService,
-                                            @org.springframework.context.annotation.Lazy @Autowired(required = false) com.smarttravel.modules.flight.service.SeatMapService seatMapService) {
+                                            @org.springframework.context.annotation.Lazy @Autowired(required = false) com.smarttravel.modules.flight.service.SeatMapService seatMapService,
+                                            @Autowired(required = false) HotelBookingRepository hotelBookingRepository,
+                                            @org.springframework.context.annotation.Lazy @Autowired(required = false) NotificationService notificationService) {
         this.paymentRepository = paymentRepository;
         this.bookingRepository = bookingRepository;
         this.paymentStateMachine = paymentStateMachine;
@@ -53,9 +60,23 @@ public class PaymentReconciliationServiceImpl implements PaymentReconciliationSe
         this.mongoTemplate = mongoTemplate;
         this.ticketService = ticketService;
         this.seatMapService = seatMapService;
-        log.info("PaymentReconciliationServiceImpl initialized with ticketService: {}, seatMapService: {}",
+        this.hotelBookingRepository = hotelBookingRepository;
+        this.notificationService = notificationService;
+        log.info("PaymentReconciliationServiceImpl initialized with ticketService: {}, seatMapService: {}, hotelBookingRepo: {}",
                 ticketService != null ? "ACTIVE" : "NULL",
-                seatMapService != null ? "ACTIVE" : "NULL");
+                seatMapService != null ? "ACTIVE" : "NULL",
+                hotelBookingRepository != null ? "ACTIVE" : "NULL");
+    }
+
+    public PaymentReconciliationServiceImpl(PaymentRepository paymentRepository,
+                                            BookingRepository bookingRepository,
+                                            PaymentStateMachine paymentStateMachine,
+                                            BookingStateMachine bookingStateMachine,
+                                            MongoTemplate mongoTemplate,
+                                            com.smarttravel.modules.ticket.service.TicketService ticketService,
+                                            com.smarttravel.modules.flight.service.SeatMapService seatMapService) {
+        this(paymentRepository, bookingRepository, paymentStateMachine, bookingStateMachine,
+                mongoTemplate, ticketService, seatMapService, null, null);
     }
 
     public PaymentReconciliationServiceImpl(PaymentRepository paymentRepository,
@@ -64,14 +85,16 @@ public class PaymentReconciliationServiceImpl implements PaymentReconciliationSe
                                             BookingStateMachine bookingStateMachine,
                                             MongoTemplate mongoTemplate,
                                             com.smarttravel.modules.ticket.service.TicketService ticketService) {
-        this(paymentRepository, bookingRepository, paymentStateMachine, bookingStateMachine, mongoTemplate, ticketService, null);
+        this(paymentRepository, bookingRepository, paymentStateMachine, bookingStateMachine,
+                mongoTemplate, ticketService, null, null, null);
     }
 
     public PaymentReconciliationServiceImpl(PaymentRepository paymentRepository,
                                             BookingRepository bookingRepository,
                                             PaymentStateMachine paymentStateMachine,
                                             BookingStateMachine bookingStateMachine) {
-        this(paymentRepository, bookingRepository, paymentStateMachine, bookingStateMachine, null, null, null);
+        this(paymentRepository, bookingRepository, paymentStateMachine, bookingStateMachine,
+                null, null, null, null, null);
     }
 
     @Override
@@ -110,12 +133,19 @@ public class PaymentReconciliationServiceImpl implements PaymentReconciliationSe
             return paymentRepository.save(payment);
         }
 
-        // 3. Find and inspect associated booking
+        // 3. Find and inspect associated booking (flight Booking or HotelBooking)
         Booking booking = bookingRepository.findById(payment.getBookingId()).orElse(null);
-        if (booking == null) {
+        HotelBooking hotelBooking = (booking == null && hotelBookingRepository != null)
+                ? hotelBookingRepository.findById(payment.getBookingId()).orElse(null)
+                : null;
+        if (booking == null && hotelBooking == null) {
             log.error("Payment reconciliation failed: Associated booking {} not found for payment {}", payment.getBookingId(), payment.getId());
             payment.setFailureReason("Associated booking not found: " + payment.getBookingId());
             return paymentRepository.save(payment);
+        }
+
+        if (hotelBooking != null) {
+            return reconcileHotelBookingSuccess(payment, hotelBooking, razorpayOrderId, razorpayPaymentId);
         }
 
         // 4. Handle based on Booking Status
@@ -286,8 +316,60 @@ public class PaymentReconciliationServiceImpl implements PaymentReconciliationSe
             }
         }
 
+        if (payment.getBookingId() != null && hotelBookingRepository != null) {
+            hotelBookingRepository.findById(payment.getBookingId()).ifPresent(hb -> {
+                if (hb.getStatus() == BookingStatus.PENDING) {
+                    hb.setPaymentStatus("FAILED");
+                    hb.setUpdatedAt(Instant.now());
+                    hotelBookingRepository.save(hb);
+                    HotelBookingPaymentSupport.notifyHotelPaymentFailed(hb, payment.getFailureReason(), razorpayOrderId, notificationService);
+                }
+            });
+        }
+
         Payment saved = paymentRepository.save(payment);
         log.info("Payment ID: {} marked as FAILED with reason: {}", saved.getId(), saved.getFailureReason());
         return saved;
+    }
+
+    private Payment reconcileHotelBookingSuccess(Payment payment,
+                                                 HotelBooking hotelBooking,
+                                                 String razorpayOrderId,
+                                                 String razorpayPaymentId) {
+        HotelBookingPaymentSupport.SettlementOutcome outcome = HotelBookingPaymentSupport.confirmHotelBooking(
+                hotelBooking, razorpayOrderId, razorpayPaymentId,
+                hotelBookingRepository, mongoTemplate, bookingStateMachine);
+
+        if (outcome == HotelBookingPaymentSupport.SettlementOutcome.LATE_CONFLICT) {
+            log.warn("LATE PAYMENT CONFLICT (Hotel): Received payment success for {} hotel booking: {} (Payment ID: {}, Order: {})",
+                    hotelBooking.getStatus(), hotelBooking.getId(), payment.getId(), razorpayOrderId);
+            payment.setRazorpayPaymentId(razorpayPaymentId);
+            payment.setFailureReason("LATE_PAYMENT_CONFLICT: Payment received after booking reached status " + hotelBooking.getStatus());
+            payment.setUpdatedAt(Instant.now());
+            return paymentRepository.save(payment);
+        }
+
+        if (outcome == HotelBookingPaymentSupport.SettlementOutcome.ALREADY_CONFIRMED
+                && payment.getPaymentStatus() == PaymentStatus.VERIFIED) {
+            log.info("Payment and HotelBooking ID: {} already confirmed. Returning idempotent success.", hotelBooking.getId());
+            HotelBookingPaymentSupport.notifyHotelConfirmed(hotelBooking, razorpayPaymentId, notificationService);
+            return payment;
+        }
+
+        if (payment.getPaymentStatus() == PaymentStatus.FAILED
+                || paymentStateMachine.isValidTransition(payment.getPaymentStatus(), PaymentStatus.VERIFIED)) {
+            payment.setPaymentStatus(PaymentStatus.VERIFIED);
+            payment.setFailureReason(null);
+        }
+        payment.setRazorpayPaymentId(razorpayPaymentId);
+        if (payment.getVerifiedAt() == null) {
+            payment.setVerifiedAt(Instant.now());
+        }
+        payment.setUpdatedAt(Instant.now());
+        Payment savedPayment = paymentRepository.save(payment);
+
+        log.info("Payment reconciled and HotelBooking ID: {} successfully CONFIRMED via webhook", hotelBooking.getId());
+        HotelBookingPaymentSupport.notifyHotelConfirmed(hotelBooking, razorpayPaymentId, notificationService);
+        return savedPayment;
     }
 }

@@ -147,6 +147,7 @@ public class HotelBookingServiceImpl implements HotelBookingService {
                     .status(BookingStatus.PENDING)
                     .paymentStatus("PENDING")
                     .cancellationPolicy("Free cancellation up to 7 days before check-in (100% refund); 50% refund 24h–7 days; Non-refundable within 24h.")
+                    .expiresAt(Instant.now().plus(15, ChronoUnit.MINUTES))
                     .createdAt(Instant.now())
                     .updatedAt(Instant.now())
                     .build();
@@ -207,6 +208,9 @@ public class HotelBookingServiceImpl implements HotelBookingService {
         if (booking.getStatus() == BookingStatus.CANCELLED) {
             throw new BadRequestException("Booking is already cancelled");
         }
+        if (booking.getStatus() == BookingStatus.EXPIRED) {
+            throw new BadRequestException("Booking has already expired and rooms were released");
+        }
 
         HotelBookingDto.HotelRefundCalculation refund = calculateRefundInternal(booking);
 
@@ -242,6 +246,21 @@ public class HotelBookingServiceImpl implements HotelBookingService {
     // ── Internal Helpers ─────────────────────────────────────────────────────────
 
     private HotelBookingDto.HotelRefundCalculation calculateRefundInternal(HotelBooking booking) {
+        boolean isPaid = booking.getStatus() == BookingStatus.CONFIRMED
+                || "PAID".equalsIgnoreCase(booking.getPaymentStatus())
+                || "COMPLETED".equalsIgnoreCase(booking.getPaymentStatus());
+        if (!isPaid) {
+            BigDecimal totalDue = booking.getTotalAmount() != null ? booking.getTotalAmount() : BigDecimal.ZERO;
+            return new HotelBookingDto.HotelRefundCalculation(
+                    booking.getBookingReference(),
+                    totalDue,
+                    BigDecimal.ZERO,
+                    0,
+                    "No refund applicable (unpaid reservation)",
+                    "Reservation was not paid, so no monetary refund is required."
+            );
+        }
+
         LocalDate today = LocalDate.now();
         long daysUntilCheckIn = ChronoUnit.DAYS.between(today, booking.getCheckInDate());
 

@@ -7,6 +7,9 @@ import com.smarttravel.modules.booking.model.Booking;
 import com.smarttravel.modules.booking.model.BookingStatus;
 import com.smarttravel.modules.booking.repository.BookingRepository;
 import com.smarttravel.modules.booking.service.BookingStateMachine;
+import com.smarttravel.modules.hotel.model.HotelBooking;
+import com.smarttravel.modules.hotel.repository.HotelBookingRepository;
+import com.smarttravel.modules.notification.service.NotificationService;
 import com.smarttravel.modules.payment.config.RazorpayProperties;
 import com.smarttravel.modules.payment.dto.PaymentOrderCreateRequest;
 import com.smarttravel.modules.payment.dto.PaymentOrderResponse;
@@ -21,6 +24,7 @@ import com.smarttravel.modules.payment.model.PaymentStatus;
 import com.smarttravel.modules.payment.repository.PaymentRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -49,6 +53,9 @@ public class PaymentServiceImpl implements PaymentService {
     private final RazorpayProperties razorpayProperties;
     private final com.smarttravel.modules.ticket.service.TicketService ticketService;
     private final com.smarttravel.modules.flight.service.SeatMapService seatMapService;
+    private final HotelBookingRepository hotelBookingRepository;
+    private final MongoTemplate mongoTemplate;
+    private final NotificationService notificationService;
 
     @org.springframework.beans.factory.annotation.Autowired
     public PaymentServiceImpl(PaymentRepository paymentRepository,
@@ -59,7 +66,10 @@ public class PaymentServiceImpl implements PaymentService {
                               PaymentMapper paymentMapper,
                               RazorpayProperties razorpayProperties,
                               @org.springframework.context.annotation.Lazy @org.springframework.beans.factory.annotation.Autowired(required = false) com.smarttravel.modules.ticket.service.TicketService ticketService,
-                              @org.springframework.context.annotation.Lazy @org.springframework.beans.factory.annotation.Autowired(required = false) com.smarttravel.modules.flight.service.SeatMapService seatMapService) {
+                              @org.springframework.context.annotation.Lazy @org.springframework.beans.factory.annotation.Autowired(required = false) com.smarttravel.modules.flight.service.SeatMapService seatMapService,
+                              @org.springframework.beans.factory.annotation.Autowired(required = false) HotelBookingRepository hotelBookingRepository,
+                              @org.springframework.beans.factory.annotation.Autowired(required = false) MongoTemplate mongoTemplate,
+                              @org.springframework.context.annotation.Lazy @org.springframework.beans.factory.annotation.Autowired(required = false) NotificationService notificationService) {
         this.paymentRepository = paymentRepository;
         this.bookingRepository = bookingRepository;
         this.razorpayGateway = razorpayGateway;
@@ -69,6 +79,22 @@ public class PaymentServiceImpl implements PaymentService {
         this.razorpayProperties = razorpayProperties;
         this.ticketService = ticketService;
         this.seatMapService = seatMapService;
+        this.hotelBookingRepository = hotelBookingRepository;
+        this.mongoTemplate = mongoTemplate;
+        this.notificationService = notificationService;
+    }
+
+    public PaymentServiceImpl(PaymentRepository paymentRepository,
+                              BookingRepository bookingRepository,
+                              RazorpayPaymentGateway razorpayGateway,
+                              PaymentStateMachine paymentStateMachine,
+                              BookingStateMachine bookingStateMachine,
+                              PaymentMapper paymentMapper,
+                              RazorpayProperties razorpayProperties,
+                              com.smarttravel.modules.ticket.service.TicketService ticketService,
+                              com.smarttravel.modules.flight.service.SeatMapService seatMapService) {
+        this(paymentRepository, bookingRepository, razorpayGateway, paymentStateMachine, bookingStateMachine,
+                paymentMapper, razorpayProperties, ticketService, seatMapService, null, null, null);
     }
 
     public PaymentServiceImpl(PaymentRepository paymentRepository,
@@ -78,7 +104,8 @@ public class PaymentServiceImpl implements PaymentService {
                               BookingStateMachine bookingStateMachine,
                               PaymentMapper paymentMapper,
                               RazorpayProperties razorpayProperties) {
-        this(paymentRepository, bookingRepository, razorpayGateway, paymentStateMachine, bookingStateMachine, paymentMapper, razorpayProperties, null, null);
+        this(paymentRepository, bookingRepository, razorpayGateway, paymentStateMachine, bookingStateMachine,
+                paymentMapper, razorpayProperties, null, null, null, null, null);
     }
 
     @Override
@@ -86,27 +113,50 @@ public class PaymentServiceImpl implements PaymentService {
         String bookingId = request.getBookingId();
         log.info("Initiating payment order creation for booking ID: {} (user: {})", bookingId, userId);
 
-        // 1. Fetch booking and enforce ownership (support lookup by either MongoDB ID or PNR Reference)
+        // 1. Fetch booking (flight Booking first, then HotelBooking) and enforce ownership
         Booking booking = bookingRepository.findById(bookingId)
                 .or(() -> bookingRepository.findByBookingReference(bookingId.toUpperCase()))
-                .orElseThrow(() -> new ResourceNotFoundException("Booking", "id", bookingId));
+                .orElse(null);
+        HotelBooking hotelBooking = booking == null
+                ? HotelBookingPaymentSupport.findHotelBookingByIdOrRef(hotelBookingRepository, bookingId).orElse(null)
+                : null;
 
-        if (!booking.getUserId().equals(userId)) {
+        if (booking == null && hotelBooking == null) {
+            throw new ResourceNotFoundException("Booking", "id", bookingId);
+        }
+
+        String resolvedId = booking != null ? booking.getId() : hotelBooking.getId();
+        String resolvedRef = booking != null ? booking.getBookingReference() : hotelBooking.getBookingReference();
+        String ownerId = booking != null ? booking.getUserId() : hotelBooking.getUserId();
+        BookingStatus status = booking != null ? booking.getStatus() : hotelBooking.getStatus();
+        BigDecimal totalAmount = booking != null ? booking.getTotalAmount() : hotelBooking.getTotalAmount();
+        String currency = booking != null ? booking.getCurrency() : hotelBooking.getCurrency();
+        if (currency == null || currency.isBlank()) {
+            currency = "INR";
+        }
+
+        if (!ownerId.equals(userId)) {
             log.warn("Unauthorized attempt to create payment for booking ID: {} by user: {}", bookingId, userId);
             throw new ResourceNotFoundException("Booking", "id", bookingId);
         }
 
         // 2. Validate booking state
-        if (booking.getStatus() == BookingStatus.CANCELLED) {
+        if (status == BookingStatus.CANCELLED) {
             throw new ConflictException("Cannot create payment for a cancelled booking");
         }
-        if (booking.getStatus() == BookingStatus.EXPIRED) {
+        if (status == BookingStatus.EXPIRED || (hotelBooking != null && status == BookingStatus.PENDING
+                && hotelBooking.getExpiresAt() != null && hotelBooking.getExpiresAt().isBefore(Instant.now()))) {
             throw new ConflictException("Cannot create payment for an expired booking");
+        }
+        if (hotelBooking != null && (status == BookingStatus.CONFIRMED
+                || "PAID".equalsIgnoreCase(hotelBooking.getPaymentStatus())
+                || "COMPLETED".equalsIgnoreCase(hotelBooking.getPaymentStatus()))) {
+            throw new ConflictException("Booking is already confirmed and paid");
         }
 
         // 3. Idempotency Check: Return existing active order if already created and pending
         Optional<Payment> existingOrder = paymentRepository.findFirstByBookingIdAndPaymentStatusIn(
-                booking.getId(), List.of(PaymentStatus.ORDER_CREATED, PaymentStatus.PENDING));
+                resolvedId, List.of(PaymentStatus.ORDER_CREATED, PaymentStatus.PENDING));
         if (existingOrder.isPresent()) {
             Payment activePayment = existingOrder.get();
             log.info("Returning existing active payment order: {} for booking ID: {}", activePayment.getRazorpayOrderId(), bookingId);
@@ -115,13 +165,12 @@ public class PaymentServiceImpl implements PaymentService {
 
         // Check if already paid and verified
         Optional<Payment> verifiedPayment = paymentRepository.findFirstByBookingIdAndPaymentStatusIn(
-                booking.getId(), List.of(PaymentStatus.VERIFIED));
+                resolvedId, List.of(PaymentStatus.VERIFIED));
         if (verifiedPayment.isPresent()) {
             throw new ConflictException("Booking is already confirmed and paid");
         }
 
         // 4. Calculate authoritative amount in paise
-        BigDecimal totalAmount = booking.getTotalAmount();
         if (totalAmount == null || totalAmount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BadRequestException("Booking total amount must be greater than zero");
         }
@@ -132,29 +181,33 @@ public class PaymentServiceImpl implements PaymentService {
 
         // 5. Call Razorpay Gateway to create order
         Map<String, String> notes = new HashMap<>();
-        notes.put("bookingId", booking.getId());
-        notes.put("bookingReference", booking.getBookingReference());
+        notes.put("bookingId", resolvedId);
+        notes.put("bookingReference", resolvedRef);
+        notes.put("bookingType", hotelBooking != null ? "HOTEL" : "FLIGHT");
+        if (hotelBooking != null && hotelBooking.getHotelId() != null) {
+            notes.put("hotelId", hotelBooking.getHotelId());
+        }
         if (request.getNotes() != null && !request.getNotes().isBlank()) {
             notes.put("userNotes", request.getNotes());
         }
 
         RazorpayOrderDto orderDto = razorpayGateway.createOrder(
-                booking.getBookingReference(),
+                resolvedRef,
                 amountInPaise,
-                booking.getCurrency(),
+                currency,
                 notes
         );
 
-        // 6. Persist Payment document
+        // 6. Persist Payment document and link order reference on hotel bookings
         Payment payment = Payment.builder()
-                .bookingId(booking.getId())
-                .bookingReference(booking.getBookingReference())
+                .bookingId(resolvedId)
+                .bookingReference(resolvedRef)
                 .userId(userId)
                 .userEmail(userEmail)
                 .razorpayOrderId(orderDto.getId())
                 .amount(totalAmount)
                 .amountPaise(amountInPaise)
-                .currency(booking.getCurrency())
+                .currency(currency)
                 .paymentStatus(PaymentStatus.ORDER_CREATED)
                 .paymentMethod(PaymentMethod.RAZORPAY)
                 .description(request.getNotes())
@@ -163,6 +216,15 @@ public class PaymentServiceImpl implements PaymentService {
                 .build();
 
         Payment savedPayment = paymentRepository.save(payment);
+        if (hotelBooking != null && hotelBookingRepository != null) {
+            hotelBooking.setRazorpayOrderId(orderDto.getId());
+            if (hotelBooking.getPaymentStatus() == null || "PENDING".equalsIgnoreCase(hotelBooking.getPaymentStatus())
+                    || "FAILED".equalsIgnoreCase(hotelBooking.getPaymentStatus())) {
+                hotelBooking.setPaymentStatus("ORDER_CREATED");
+            }
+            hotelBooking.setUpdatedAt(Instant.now());
+            hotelBookingRepository.save(hotelBooking);
+        }
         log.info("Payment record created with ID: {} and Razorpay Order ID: {}", savedPayment.getId(), savedPayment.getRazorpayOrderId());
 
         return paymentMapper.toOrderResponse(savedPayment, razorpayProperties.getKeyId());
@@ -182,20 +244,33 @@ public class PaymentServiceImpl implements PaymentService {
             throw new ResourceNotFoundException("Payment", "razorpayOrderId", orderId);
         }
 
-        // 2. Idempotency check: If already verified, return existing state
+        // 2. Fetch associated booking (Flight Booking or HotelBooking)
+        Booking booking = bookingRepository.findById(payment.getBookingId()).orElse(null);
+        HotelBooking hotelBooking = (booking == null && hotelBookingRepository != null)
+                ? hotelBookingRepository.findById(payment.getBookingId()).orElse(null)
+                : null;
+
+        // 3. Idempotency check: If already verified, ensure hotel/flight state is synced and return existing state
         if (payment.getPaymentStatus() == PaymentStatus.VERIFIED) {
             log.info("Payment order: {} is already VERIFIED. Returning idempotent response.", orderId);
+            if (hotelBooking != null && hotelBooking.getStatus() == BookingStatus.PENDING) {
+                HotelBookingPaymentSupport.confirmHotelBooking(
+                        hotelBooking, orderId, payment.getRazorpayPaymentId(),
+                        hotelBookingRepository, mongoTemplate, bookingStateMachine);
+                HotelBookingPaymentSupport.notifyHotelConfirmed(hotelBooking, payment.getRazorpayPaymentId(), notificationService);
+            }
             return paymentMapper.toResponse(payment);
         }
 
-        // 3. Validate booking existence and state
-        Booking booking = bookingRepository.findById(payment.getBookingId())
-                .orElseThrow(() -> new ResourceNotFoundException("Booking", "id", payment.getBookingId()));
+        if (booking == null && hotelBooking == null) {
+            throw new ResourceNotFoundException("Booking", "id", payment.getBookingId());
+        }
 
-        if (booking.getStatus() == BookingStatus.CANCELLED) {
+        BookingStatus status = booking != null ? booking.getStatus() : hotelBooking.getStatus();
+        if (status == BookingStatus.CANCELLED) {
             throw new ConflictException("Cannot verify payment for a cancelled booking");
         }
-        if (booking.getStatus() == BookingStatus.EXPIRED) {
+        if (status == BookingStatus.EXPIRED) {
             throw new ConflictException("Cannot verify payment for an expired booking");
         }
 
@@ -212,10 +287,35 @@ public class PaymentServiceImpl implements PaymentService {
             payment.setFailureReason("Invalid signature verification");
             payment.setUpdatedAt(Instant.now());
             paymentRepository.save(payment);
+            if (hotelBooking != null && hotelBookingRepository != null && hotelBooking.getStatus() == BookingStatus.PENDING) {
+                hotelBooking.setPaymentStatus("FAILED");
+                hotelBooking.setUpdatedAt(Instant.now());
+                hotelBookingRepository.save(hotelBooking);
+            }
             throw new BadRequestException("Payment signature verification failed");
         }
 
-        // 5. Transition payment status to VERIFIED
+        // 5. Confirm booking state before finalizing VERIFIED payment status
+        if (hotelBooking != null) {
+            HotelBookingPaymentSupport.SettlementOutcome outcome = HotelBookingPaymentSupport.confirmHotelBooking(
+                    hotelBooking, orderId, request.getRazorpayPaymentId(),
+                    hotelBookingRepository, mongoTemplate, bookingStateMachine);
+            if (outcome == HotelBookingPaymentSupport.SettlementOutcome.LATE_CONFLICT) {
+                payment.setRazorpayPaymentId(request.getRazorpayPaymentId());
+                payment.setFailureReason("LATE_PAYMENT_CONFLICT: Hotel booking is " + hotelBooking.getStatus());
+                payment.setUpdatedAt(Instant.now());
+                paymentRepository.save(payment);
+                throw new ConflictException("Cannot verify payment for a cancelled or expired booking");
+            }
+        } else if (booking.getStatus() != BookingStatus.CONFIRMED) {
+            bookingStateMachine.validateTransition(booking.getStatus(), BookingStatus.CONFIRMED);
+            booking.setStatus(BookingStatus.CONFIRMED);
+            booking.setUpdatedAt(Instant.now());
+            bookingRepository.save(booking);
+            log.info("Booking ID: {} confirmed following successful payment verification", booking.getId());
+        }
+
+        // 6. Transition payment status to VERIFIED
         if (payment.getPaymentStatus() != PaymentStatus.FAILED) {
             paymentStateMachine.validateTransition(payment.getPaymentStatus(), PaymentStatus.VERIFIED);
         } else {
@@ -229,28 +329,25 @@ public class PaymentServiceImpl implements PaymentService {
         payment.setUpdatedAt(Instant.now());
         Payment savedPayment = paymentRepository.save(payment);
 
-        // 6. Transition booking to CONFIRMED if pending
-        if (booking.getStatus() != BookingStatus.CONFIRMED) {
-            bookingStateMachine.validateTransition(booking.getStatus(), BookingStatus.CONFIRMED);
-            booking.setStatus(BookingStatus.CONFIRMED);
-            booking.setUpdatedAt(Instant.now());
-            bookingRepository.save(booking);
-            log.info("Booking ID: {} confirmed following successful payment verification", booking.getId());
-        }
-
-        // 7. Auto-issue E-Ticket and confirm seats upon payment verification
-        if (ticketService != null) {
-            try {
-                ticketService.issueTicket(booking.getId());
-            } catch (Exception ex) {
-                log.warn("Non-fatal: Ticket issuance error during payment verification for booking ID: {}", booking.getId(), ex);
+        // 7. Post-confirmation actions
+        if (hotelBooking != null) {
+            log.info("Hotel Booking ID: {} (ref: {}) confirmed following payment verification",
+                    hotelBooking.getId(), hotelBooking.getBookingReference());
+            HotelBookingPaymentSupport.notifyHotelConfirmed(hotelBooking, request.getRazorpayPaymentId(), notificationService);
+        } else {
+            if (ticketService != null) {
+                try {
+                    ticketService.issueTicket(booking.getId());
+                } catch (Exception ex) {
+                    log.warn("Non-fatal: Ticket issuance error during payment verification for booking ID: {}", booking.getId(), ex);
+                }
             }
-        }
-        if (seatMapService != null) {
-            try {
-                seatMapService.confirmSeats(booking.getId());
-            } catch (Exception ex) {
-                log.warn("Non-fatal: Error confirming seats during payment verification for booking ID: {}", booking.getId(), ex);
+            if (seatMapService != null) {
+                try {
+                    seatMapService.confirmSeats(booking.getId());
+                } catch (Exception ex) {
+                    log.warn("Non-fatal: Error confirming seats during payment verification for booking ID: {}", booking.getId(), ex);
+                }
             }
         }
 
