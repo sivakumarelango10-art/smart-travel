@@ -295,6 +295,7 @@ class AuthServiceTest {
         assertEquals("Alice Wonderland", profile.getFullName());
         assertEquals("alice@smarttravel.com", profile.getEmail());
         assertEquals("+919876543210", profile.getPhoneNumber());
+        assertEquals("LOCAL", profile.getAuthProvider());
 
         SecurityContextHolder.clearContext();
     }
