@@ -81,4 +81,12 @@ public interface AuthService {
      * @return Updated UserPreferences entity
      */
     com.smarttravel.modules.user.model.UserPreferences updateUserPreferences(com.smarttravel.modules.user.model.UserPreferences preferences);
+
+    /**
+     * Validates a signed refresh token and issues rotated access and refresh tokens.
+     *
+     * @param refreshToken Signed JWT refresh token
+     * @return Refreshed AuthResponse containing new tokens and user summary
+     */
+    AuthResponse refreshToken(String refreshToken);
 }

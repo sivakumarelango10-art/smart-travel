@@ -69,4 +69,19 @@ class JwtTokenProviderTest {
         assertFalse(jwtTokenProvider.validateToken(""));
         assertFalse(jwtTokenProvider.validateToken(null));
     }
+
+    @Test
+    @DisplayName("Refresh tokens are distinct from access tokens and preserve rememberMe flag")
+    void testRefreshTokenDistinctFromAccessToken() {
+        String accessToken = jwtTokenProvider.generateTokenFromUserIdAndEmail(
+                "user_1", "user@smarttravel.com", List.of("ROLE_USER"), false);
+        String refreshToken = jwtTokenProvider.generateRefreshToken(
+                "user_1", "user@smarttravel.com", List.of("ROLE_USER"), true);
+
+        assertTrue(jwtTokenProvider.validateToken(refreshToken));
+        assertTrue(jwtTokenProvider.isRefreshToken(refreshToken));
+        assertTrue(jwtTokenProvider.isRememberMeToken(refreshToken));
+        assertFalse(jwtTokenProvider.isRefreshToken(accessToken));
+        assertEquals("user_1", jwtTokenProvider.getUserIdFromToken(refreshToken));
+    }
 }

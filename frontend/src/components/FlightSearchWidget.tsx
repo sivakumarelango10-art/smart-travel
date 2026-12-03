@@ -224,7 +224,7 @@ export const FlightSearchWidget: React.FC<FlightSearchWidgetProps> = ({
             </label>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             {/* Cabin Class */}
             <div className="relative">
               <select
@@ -431,7 +431,7 @@ export const FlightSearchWidget: React.FC<FlightSearchWidgetProps> = ({
           <div className="bg-[#14161F] border border-white/10 rounded-3xl max-w-lg w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
             {/* Modal Header */}
             <div className="p-4 sm:p-5 border-b border-white/10 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-amber-400/10 text-amber-400 border border-amber-400/20 flex items-center justify-center shadow-glow-gold">
                   <PlaneTakeoff className="w-4 h-4" />
                 </div>
@@ -534,7 +534,7 @@ export const FlightSearchWidget: React.FC<FlightSearchWidgetProps> = ({
           <div className="bg-[#14161F] border border-white/10 rounded-3xl max-w-lg w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
             {/* Modal Header */}
             <div className="p-4 sm:p-5 border-b border-white/10 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-amber-400/10 text-amber-400 border border-amber-400/20 flex items-center justify-center shadow-glow-gold">
                   <PlaneLanding className="w-4 h-4" />
                 </div>
@@ -636,7 +636,7 @@ export const FlightSearchWidget: React.FC<FlightSearchWidgetProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
           <div className="bg-[#14161F] border border-white/10 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-amber-400/10 text-amber-400 border border-amber-400/20 flex items-center justify-center shadow-glow-gold">
                   <Calendar className="w-4 h-4" />
                 </div>

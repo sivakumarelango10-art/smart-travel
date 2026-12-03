@@ -379,7 +379,7 @@ export const RecommendationsSection: React.FC<RecommendationsSectionProps> = ({
           </div>
 
           {showCategoryFilters && (
-            <div className="flex items-center p-1 bg-[#14161F] border border-white/10 rounded-xl shadow-lg">
+            <div className="flex flex-wrap items-center p-1 bg-[#14161F] border border-white/10 rounded-xl shadow-lg max-w-full">
               <button
                 type="button"
                 onClick={() => setFilter('ALL')}
@@ -477,24 +477,24 @@ export const RecommendationsSection: React.FC<RecommendationsSectionProps> = ({
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.3 }}
                   whileHover={{ y: -4, transition: { duration: 0.2 } }}
-                  className="group relative bg-[#13151F] border border-white/10 hover:border-amber-400/40 hover:shadow-2xl rounded-3xl p-5 sm:p-6 flex flex-col justify-between transition-all duration-300"
+                  className="group relative min-w-0 bg-[#13151F] border border-white/10 hover:border-amber-400/40 hover:shadow-2xl rounded-3xl p-5 sm:p-6 flex flex-col justify-between transition-all duration-300"
                 >
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-3">
-                      <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-amber-400 bg-amber-400/10 px-2.5 py-1 rounded-full border border-amber-400/20">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3 min-w-0">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-amber-400 bg-amber-400/10 px-2.5 py-1 rounded-full border border-amber-400/20 max-w-full truncate">
                         {isFlight ? (
-                          <Plane className="w-3 h-3 text-amber-400" />
+                          <Plane className="w-3 h-3 text-amber-400 shrink-0" />
                         ) : isHotel ? (
-                          <HotelIcon className="w-3 h-3 text-amber-400" />
+                          <HotelIcon className="w-3 h-3 text-amber-400 shrink-0" />
                         ) : (
-                          <Compass className="w-3 h-3 text-amber-400" />
+                          <Compass className="w-3 h-3 text-amber-400 shrink-0" />
                         )}
-                        <span>{item.category || item.type}</span>
+                        <span className="truncate">{item.category || item.type}</span>
                       </span>
 
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1 min-w-0">
                         {item.badgeText && (
-                          <span className="text-[10px] font-bold text-slate-300 bg-[#1C1F2E] px-2 py-0.5 rounded-lg border border-white/5 truncate max-w-[130px]">
+                          <span className="text-[10px] font-bold text-slate-300 bg-[#1C1F2E] px-2 py-0.5 rounded-lg border border-white/5 truncate max-w-[110px]">
                             {item.badgeText}
                           </span>
                         )}

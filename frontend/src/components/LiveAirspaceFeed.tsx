@@ -434,9 +434,9 @@ export const LiveAirspaceFeed: React.FC<LiveAirspaceFeedProps> = ({
     .slice(0, limit || feedItems.length);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 min-w-0 max-w-full">
       {/* 1. REAL-TIME EVENT STREAM TICKER */}
-      <div className="flex items-center justify-between gap-3 px-4 py-2.5 bg-slate-900/95 border border-slate-800 rounded-2xl shadow-lg backdrop-blur-xl overflow-hidden text-xs">
+      <div className="flex items-center justify-between gap-3 px-4 py-2.5 bg-slate-900/95 border border-slate-800 rounded-2xl shadow-lg backdrop-blur-xl overflow-hidden text-xs min-w-0">
         <div className="flex items-center gap-2 flex-shrink-0 text-emerald-400 font-mono font-bold tracking-wider uppercase text-[11px]">
           <span className="relative flex h-2.5 w-2.5">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
@@ -448,7 +448,7 @@ export const LiveAirspaceFeed: React.FC<LiveAirspaceFeedProps> = ({
           </span>
         </div>
 
-        <div className="flex-1 overflow-hidden">
+        <div className="flex-1 min-w-0 overflow-hidden">
           <div className="transition-all duration-500 ease-in-out text-slate-300 font-mono truncate text-[11px] flex items-center gap-2">
             <span className="text-slate-500">[{lastTick.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}]</span>
             <span className="text-sky-300 font-semibold">{LIVE_EVENT_LOGS[activeEventIndex]}</span>

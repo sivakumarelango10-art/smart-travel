@@ -107,49 +107,60 @@ public class HotelBookingServiceImpl implements HotelBookingService {
         BigDecimal discountAmount = calculateDiscount(request.couponCode(), baseAmount);
         BigDecimal totalAmount = baseAmount.add(taxAmount).subtract(discountAmount).max(BigDecimal.ZERO);
 
-        // Atomically hold room inventory
+        // Atomically hold room inventory with compensating release if persistence fails
         hotelService.holdRoom(hotel.getId(), room.getId(), roomCount);
 
+        HotelBooking saved;
         String reference = generateBookingReference();
-        String primaryImage = (hotel.getImageUrls() != null && !hotel.getImageUrls().isEmpty())
-                ? hotel.getImageUrls().get(0) : "";
+        try {
+            String primaryImage = (hotel.getImageUrls() != null && !hotel.getImageUrls().isEmpty())
+                    ? hotel.getImageUrls().get(0) : "";
 
-        HotelBooking booking = HotelBooking.builder()
-                .id("hbk-" + UUID.randomUUID().toString().substring(0, 8))
-                .bookingReference(reference)
-                .userId(userId)
-                .userEmail(userEmail)
-                .hotelId(hotel.getId())
-                .hotelName(hotel.getName())
-                .hotelCity(hotel.getAddress() != null ? hotel.getAddress().getCity() : "")
-                .hotelAddress(hotel.getAddress() != null ? hotel.getAddress().getLine1() : "")
-                .hotelImageUrl(primaryImage)
-                .roomTypeId(room.getId())
-                .roomTypeName(room.getName())
-                .roomCategory(room.getCategory())
-                .checkInDate(request.checkInDate())
-                .checkOutDate(request.checkOutDate())
-                .nights(nights)
-                .guestCount(request.guestCount())
-                .roomCount(roomCount)
-                .primaryGuestName(request.primaryGuestName())
-                .primaryGuestEmail(request.primaryGuestEmail())
-                .primaryGuestPhone(request.primaryGuestPhone())
-                .specialRequests(request.specialRequests())
-                .nightlyRate(nightlyRate)
-                .baseAmount(baseAmount)
-                .taxAmount(taxAmount)
-                .discountAmount(discountAmount)
-                .totalAmount(totalAmount)
-                .currency(hotel.getCurrency() != null ? hotel.getCurrency() : "INR")
-                .status(BookingStatus.PENDING)
-                .paymentStatus("PENDING")
-                .cancellationPolicy("Free cancellation up to 7 days before check-in (100% refund); 50% refund 24h–7 days; Non-refundable within 24h.")
-                .createdAt(Instant.now())
-                .updatedAt(Instant.now())
-                .build();
+            HotelBooking booking = HotelBooking.builder()
+                    .id("hbk-" + UUID.randomUUID().toString().substring(0, 8))
+                    .bookingReference(reference)
+                    .userId(userId)
+                    .userEmail(userEmail)
+                    .hotelId(hotel.getId())
+                    .hotelName(hotel.getName())
+                    .hotelCity(hotel.getAddress() != null ? hotel.getAddress().getCity() : "")
+                    .hotelAddress(hotel.getAddress() != null ? hotel.getAddress().getLine1() : "")
+                    .hotelImageUrl(primaryImage)
+                    .roomTypeId(room.getId())
+                    .roomTypeName(room.getName())
+                    .roomCategory(room.getCategory())
+                    .checkInDate(request.checkInDate())
+                    .checkOutDate(request.checkOutDate())
+                    .nights(nights)
+                    .guestCount(request.guestCount())
+                    .roomCount(roomCount)
+                    .primaryGuestName(request.primaryGuestName())
+                    .primaryGuestEmail(request.primaryGuestEmail())
+                    .primaryGuestPhone(request.primaryGuestPhone())
+                    .specialRequests(request.specialRequests())
+                    .nightlyRate(nightlyRate)
+                    .baseAmount(baseAmount)
+                    .taxAmount(taxAmount)
+                    .discountAmount(discountAmount)
+                    .totalAmount(totalAmount)
+                    .currency(hotel.getCurrency() != null ? hotel.getCurrency() : "INR")
+                    .status(BookingStatus.PENDING)
+                    .paymentStatus("PENDING")
+                    .cancellationPolicy("Free cancellation up to 7 days before check-in (100% refund); 50% refund 24h–7 days; Non-refundable within 24h.")
+                    .createdAt(Instant.now())
+                    .updatedAt(Instant.now())
+                    .build();
 
-        HotelBooking saved = hotelBookingRepository.save(booking);
+            saved = hotelBookingRepository.save(booking);
+        } catch (Exception ex) {
+            log.error("Failed to persist hotel booking for hotel {}: releasing held rooms", hotel.getId(), ex);
+            try {
+                hotelService.releaseRoom(hotel.getId(), room.getId(), roomCount);
+            } catch (Exception releaseEx) {
+                log.warn("Compensating room release failed: {}", releaseEx.getMessage());
+            }
+            throw ex;
+        }
         log.info("Hotel booking created successfully: reference={}, hotel={}, total={}", reference, hotel.getName(), totalAmount);
 
         return mapToResponse(saved);
@@ -287,9 +298,9 @@ public class HotelBookingServiceImpl implements HotelBookingService {
             throw new ResourceNotFoundException("RoomType", "id", roomTypeId);
         }
         return hotel.getRoomTypes().stream()
-                .filter(r -> r.getId() != null && r.getId().equalsIgnoreCase(roomTypeId))
+                .filter(r -> r.getId() != null && roomTypeId != null && r.getId().equalsIgnoreCase(roomTypeId))
                 .findFirst()
-                .orElseGet(() -> hotel.getRoomTypes().get(0));
+                .orElseThrow(() -> new ResourceNotFoundException("RoomType", "id", roomTypeId));
     }
 
     private BigDecimal calculateDiscount(String couponCode, BigDecimal baseAmount) {

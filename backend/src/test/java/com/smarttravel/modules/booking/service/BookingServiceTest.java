@@ -390,4 +390,44 @@ class BookingServiceTest {
         assertEquals(1, response.getContent().size());
         assertEquals("ST8K4P2Q", response.getContent().get(0).getBookingReference());
     }
+
+    @Test
+    @DisplayName("Create booking ignores untrusted client discountAmount when no valid couponCode is supplied")
+    void testCreateBooking_IgnoresUntrustedClientDiscount() {
+        BookingCreateRequest request = BookingCreateRequest.builder()
+                .flightId("fl-123")
+                .cabinClass(CabinClass.ECONOMY)
+                .passengers(List.of(samplePassengerDto))
+                .discountAmount(new BigDecimal("4000.00"))
+                .build();
+
+        FareBreakdownDto fareDto = FareBreakdownDto.builder()
+                .baseFare(new BigDecimal("5000.00"))
+                .taxes(new BigDecimal("600.00"))
+                .fees(new BigDecimal("150.00"))
+                .totalAmount(new BigDecimal("5750.00"))
+                .currency("INR")
+                .passengerCount(1)
+                .build();
+
+        when(flightRepository.findByIdAndActiveTrue("fl-123")).thenReturn(Optional.of(sampleFlight));
+        when(reservationService.reserveSeats("fl-123", CabinClass.ECONOMY, 1)).thenReturn(true);
+        when(fareCalculationService.calculateFare(any(BigDecimal.class), eq(CabinClass.ECONOMY), eq(1))).thenReturn(fareDto);
+        when(pnrGenerator.generatePnr()).thenReturn("STNODISC");
+        when(bookingRepository.existsByBookingReference("STNODISC")).thenReturn(false);
+        when(bookingRepository.save(any(Booking.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        BookingResponse response = bookingService.createBooking(request, "user-1", "john.doe@example.com");
+
+        assertNotNull(response);
+        assertEquals(new BigDecimal("5750.00"), response.getTotalAmount());
+    }
+
+    @Test
+    @DisplayName("BookingCancelRequest deserializes cancellationReason alias into reason")
+    void testBookingCancelRequestCancellationReasonAlias() throws Exception {
+        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        BookingCancelRequest parsed = mapper.readValue("{\"cancellationReason\":\"Flight rescheduled\"}", BookingCancelRequest.class);
+        assertEquals("Flight rescheduled", parsed.getReason());
+    }
 }

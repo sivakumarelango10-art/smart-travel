@@ -235,15 +235,15 @@ export const FlightCard: React.FC<FlightCardProps> = ({
           </div>
 
           {/* 2. Route & Times */}
-          <div className="flex-1 flex items-center justify-between gap-3 sm:gap-6 px-1 sm:px-4 py-3 lg:py-0 border-y lg:border-y-0 border-white/5">
+          <div className="flex-1 min-w-0 flex items-center justify-between gap-1.5 sm:gap-6 px-0.5 sm:px-4 py-3 lg:py-0 border-y lg:border-y-0 border-white/5">
             {/* Departure */}
-            <div className="text-left shrink-0">
+            <div className="text-left min-w-0 shrink">
               <div className="flex items-baseline gap-1">
-                <span className="text-2xl font-black text-white tracking-tight leading-none">{depTime.time}</span>
-                <span className="text-xs font-bold text-slate-400 uppercase">{depTime.period}</span>
+                <span className="text-lg sm:text-2xl font-black text-white tracking-tight leading-none">{depTime.time}</span>
+                <span className="text-[10px] sm:text-xs font-bold text-slate-400 uppercase">{depTime.period}</span>
               </div>
               <p className="text-xs font-black text-amber-400 uppercase tracking-wider mt-1">{flight.departureAirport.code}</p>
-              <p className="text-xs text-slate-300 font-medium truncate max-w-[110px]">{flight.departureAirport.city}</p>
+              <p className="text-xs text-slate-300 font-medium truncate max-w-[74px] sm:max-w-[110px]">{flight.departureAirport.city}</p>
               {flight.departureAirport.terminal && (
                 <span className="inline-block mt-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-[#181A22] text-slate-300 border border-white/10">
                   {flight.departureAirport.terminal}
@@ -252,9 +252,9 @@ export const FlightCard: React.FC<FlightCardProps> = ({
             </div>
 
             {/* Duration Visualizer */}
-            <div className="flex-1 flex flex-col items-center px-2 max-w-[150px]">
-              <span className="text-xs text-slate-400 font-medium flex items-center gap-1 whitespace-nowrap">
-                <Clock className="w-3.5 h-3.5 text-amber-400" />
+            <div className="flex-1 min-w-0 flex flex-col items-center px-1 sm:px-2 max-w-[150px]">
+              <span className="text-[11px] sm:text-xs text-slate-400 font-medium flex items-center gap-1 whitespace-nowrap">
+                <Clock className="w-3 sm:w-3.5 h-3 sm:h-3.5 text-amber-400" />
                 {formatDuration(flight.durationMinutes)}
               </span>
               <div className="w-full flex items-center my-2">
@@ -264,19 +264,19 @@ export const FlightCard: React.FC<FlightCardProps> = ({
                   </div>
                 </div>
               </div>
-              <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wide px-2 py-0.5 rounded-full bg-[#181A22] border border-white/10 whitespace-nowrap">
+              <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wide px-1.5 sm:px-2 py-0.5 rounded-full bg-[#181A22] border border-white/10 whitespace-nowrap">
                 {!flight.stops || flight.stops === 0 ? 'Non-Stop' : flight.stops === 1 ? '1 Stop' : `${flight.stops} Stops`}
               </span>
             </div>
 
             {/* Arrival */}
-            <div className="text-right shrink-0">
+            <div className="text-right min-w-0 shrink">
               <div className="flex items-baseline justify-end gap-1">
-                <span className="text-2xl font-black text-white tracking-tight leading-none">{arrTime.time}</span>
-                <span className="text-xs font-bold text-slate-400 uppercase">{arrTime.period}</span>
+                <span className="text-lg sm:text-2xl font-black text-white tracking-tight leading-none">{arrTime.time}</span>
+                <span className="text-[10px] sm:text-xs font-bold text-slate-400 uppercase">{arrTime.period}</span>
               </div>
               <p className="text-xs font-black text-amber-400 uppercase tracking-wider mt-1">{flight.arrivalAirport.code}</p>
-              <p className="text-xs text-slate-300 font-medium truncate max-w-[110px]">{flight.arrivalAirport.city}</p>
+              <p className="text-xs text-slate-300 font-medium truncate max-w-[74px] sm:max-w-[110px]">{flight.arrivalAirport.city}</p>
               {flight.arrivalAirport.terminal && (
                 <span className="inline-block mt-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-[#181A22] text-slate-300 border border-white/10">
                   {flight.arrivalAirport.terminal}
@@ -286,7 +286,7 @@ export const FlightCard: React.FC<FlightCardProps> = ({
           </div>
 
           {/* 3. Pricing & Select CTA */}
-          <div className="flex flex-row lg:flex-col items-center lg:items-end justify-between lg:justify-center gap-3 lg:min-w-[190px] shrink-0 lg:pl-6 lg:border-l lg:border-white/10">
+          <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end justify-between lg:justify-center gap-3 lg:min-w-[190px] shrink-0 lg:pl-6 lg:border-l lg:border-white/10">
             <div className="text-left lg:text-right">
               <div className="flex items-baseline gap-1.5 lg:justify-end">
                 <AnimatedPrice

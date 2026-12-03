@@ -7,6 +7,8 @@ import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBr
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 
+import java.util.List;
+
 /**
  * Spring STOMP WebSocket configuration.
  * Configures an in-memory message broker for real-time flight status broadcast.
@@ -21,19 +23,25 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
-        String[] origins = allowedOrigins.split(",");
-        // Trim whitespace from each origin
-        for (int i = 0; i < origins.length; i++) {
-            origins[i] = origins[i].trim();
+        List<String> patterns = new java.util.ArrayList<>();
+        patterns.add("http://localhost:*");
+        patterns.add("https://*.vercel.app");
+        patterns.add("https://smart-travel-sage.vercel.app");
+        for (String origin : allowedOrigins.split(",")) {
+            String trimmed = origin.trim();
+            if (!trimmed.isEmpty() && !patterns.contains(trimmed)) {
+                patterns.add(trimmed);
+            }
         }
+        String[] originPatterns = patterns.toArray(new String[0]);
 
-        // Register native WebSocket endpoint
+        // Register native WebSocket endpoint with strict origin patterns
         registry.addEndpoint("/ws")
-                .setAllowedOriginPatterns("*");
+                .setAllowedOriginPatterns(originPatterns);
 
-        // Register SockJS fallback endpoint
+        // Register SockJS fallback endpoint with strict origin patterns
         registry.addEndpoint("/ws")
-                .setAllowedOriginPatterns("*")
+                .setAllowedOriginPatterns(originPatterns)
                 .withSockJS()
                 .setClientLibraryUrl("https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.6.1/sockjs.min.js");
     }

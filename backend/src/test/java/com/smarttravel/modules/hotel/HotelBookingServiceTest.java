@@ -2,6 +2,7 @@ package com.smarttravel.modules.hotel;
 
 import com.smarttravel.common.exception.BadRequestException;
 import com.smarttravel.common.exception.ForbiddenException;
+import com.smarttravel.common.exception.ResourceNotFoundException;
 import com.smarttravel.modules.booking.model.BookingStatus;
 import com.smarttravel.modules.hotel.dto.HotelBookingDto;
 import com.smarttravel.modules.hotel.model.Hotel;
@@ -126,7 +127,8 @@ class HotelBookingServiceTest {
         assertThat(res).isNotNull();
         assertThat(res.bookingReference()).startsWith("HTL-");
         assertThat(res.totalAmount()).isEqualByComparingTo("22400.00");
-        assertThat(res.status()).isEqualTo(BookingStatus.CONFIRMED);
+        assertThat(res.status()).isEqualTo(BookingStatus.PENDING);
+        assertThat(res.paymentStatus()).isEqualTo("PENDING");
         verify(hotelService).holdRoom("htl-dxb-01", "rm-01", 1);
         verify(hotelBookingRepository).save(any(HotelBooking.class));
     }
@@ -215,5 +217,40 @@ class HotelBookingServiceTest {
         assertThatThrownBy(() -> hotelBookingService.getBookingById("hbk-123", "usr-mallory"))
                 .isInstanceOf(ForbiddenException.class)
                 .hasMessageContaining("Access denied");
+    }
+
+    @Test
+    @DisplayName("createBooking throws ResourceNotFoundException when roomTypeId does not exist")
+    void testCreateBookingUnknownRoomType() {
+        when(hotelService.getHotelById("htl-dxb-01")).thenReturn(sampleHotel);
+
+        HotelBookingDto.CreateHotelBookingRequest req = new HotelBookingDto.CreateHotelBookingRequest(
+                "htl-dxb-01", "rm-does-not-exist", LocalDate.now().plusDays(3), LocalDate.now().plusDays(5), 2, 1,
+                "Alice Smith", "alice@example.com", "+91-9876543210",
+                null, null, "CARD"
+        );
+
+        assertThatThrownBy(() -> hotelBookingService.createBooking(req, "usr-alice", "alice@example.com"))
+                .isInstanceOf(ResourceNotFoundException.class);
+        verify(hotelService, never()).holdRoom(anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    @DisplayName("createBooking releases held rooms if repository save throws exception")
+    void testCreateBookingCompensatingReleaseRoomOnSaveFailure() {
+        when(hotelService.getHotelById("htl-dxb-01")).thenReturn(sampleHotel);
+        when(hotelBookingRepository.save(any(HotelBooking.class))).thenThrow(new RuntimeException("DB write error"));
+
+        HotelBookingDto.CreateHotelBookingRequest req = new HotelBookingDto.CreateHotelBookingRequest(
+                "htl-dxb-01", "rm-01", LocalDate.now().plusDays(3), LocalDate.now().plusDays(5), 2, 1,
+                "Alice Smith", "alice@example.com", "+91-9876543210",
+                null, null, "CARD"
+        );
+
+        assertThatThrownBy(() -> hotelBookingService.createBooking(req, "usr-alice", "alice@example.com"))
+                .isInstanceOf(RuntimeException.class);
+
+        verify(hotelService).holdRoom("htl-dxb-01", "rm-01", 1);
+        verify(hotelService).releaseRoom("htl-dxb-01", "rm-01", 1);
     }
 }

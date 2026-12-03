@@ -78,15 +78,29 @@ public class AuthController {
     @PostMapping({"/refresh", "/refresh/", "/refresh-token", "/refresh-token/"})
     @Operation(
             summary = "Refresh JWT Access Token",
-            description = "Validates existing refresh token and returns refreshed access credentials."
+            description = "Validates existing refresh token or authenticated session and returns refreshed access credentials."
     )
-    public ResponseEntity<ApiResponse<AuthResponse>> refreshToken() {
-        // Returns current user session with freshly issued access token
+    public ResponseEntity<ApiResponse<AuthResponse>> refreshToken(
+            @RequestBody(required = false) java.util.Map<String, String> body) {
+        String providedRefreshToken = body != null ? body.get("refreshToken") : null;
+        if (providedRefreshToken != null && !providedRefreshToken.isBlank()) {
+            AuthResponse refreshed = authService.refreshToken(providedRefreshToken.trim());
+            return ResponseEntity.ok(ApiResponse.success("Token refreshed successfully", refreshed));
+        }
+
+        // Backward-compatible path when refreshing with active Bearer session
         UserResponse user = authService.getCurrentUser();
         String accessToken = null;
+        String refreshToken = null;
         long expiresIn = 86400000L;
         if (jwtTokenProvider != null) {
             accessToken = jwtTokenProvider.generateTokenFromUserIdAndEmail(
+                    user.getId(),
+                    user.getEmail(),
+                    user.getRoles(),
+                    false
+            );
+            refreshToken = jwtTokenProvider.generateRefreshToken(
                     user.getId(),
                     user.getEmail(),
                     user.getRoles(),
@@ -96,6 +110,7 @@ public class AuthController {
         }
         AuthResponse response = AuthResponse.builder()
                 .accessToken(accessToken)
+                .refreshToken(refreshToken)
                 .tokenType("Bearer")
                 .expiresIn(expiresIn)
                 .user(com.smarttravel.modules.auth.dto.UserSummaryDto.builder()

@@ -13,12 +13,14 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -68,6 +70,11 @@ class GlobalExceptionHandlerTest {
         @GetMapping("/test/forbidden")
         public void throwForbidden() {
             throw new ForbiddenException("Cannot access another traveler's booking");
+        }
+
+        @GetMapping("/test/no-resource")
+        public void throwNoResource() throws NoResourceFoundException {
+            throw new NoResourceFoundException(HttpMethod.GET, "swagger-ui.html");
         }
 
         @PostMapping("/test/validation")
@@ -148,5 +155,14 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.message").value("Request payload validation failed"))
                 .andExpect(jsonPath("$.validationErrors[0].field").value("name"))
                 .andExpect(jsonPath("$.validationErrors[0].message").value("Field 'name' is mandatory"));
+    }
+
+    @Test
+    @DisplayName("Missing static resource should return 404 instead of 500")
+    void testHandleNoResourceFoundReturns404() throws Exception {
+        mockMvc.perform(get("/test/no-resource"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.error").value("Not Found"));
     }
 }

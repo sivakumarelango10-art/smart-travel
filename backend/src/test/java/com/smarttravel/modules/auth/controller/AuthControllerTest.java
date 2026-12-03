@@ -219,4 +219,31 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.data.email").value("john.traveler@smarttravel.com"))
                 .andExpect(jsonPath("$.data.passwordHash").doesNotExist());
     }
+
+    @Test
+    @DisplayName("POST /v1/auth/refresh-token validates provided refreshToken body and rotates credentials")
+    void testRefreshTokenEndpointWithBody() throws Exception {
+        AuthResponse refreshed = AuthResponse.builder()
+                .accessToken("new-access-jwt")
+                .refreshToken("new-refresh-jwt")
+                .tokenType("Bearer")
+                .expiresIn(86400000L)
+                .user(UserSummaryDto.builder()
+                        .id("usr_998877")
+                        .email("john.traveler@smarttravel.com")
+                        .fullName("John Traveler")
+                        .roles(List.of("ROLE_USER"))
+                        .build())
+                .build();
+
+        when(authService.refreshToken("old-refresh-jwt")).thenReturn(refreshed);
+
+        mockMvc.perform(post("/v1/auth/refresh-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"old-refresh-jwt\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.accessToken").value("new-access-jwt"))
+                .andExpect(jsonPath("$.data.refreshToken").value("new-refresh-jwt"));
+    }
 }

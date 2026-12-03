@@ -82,7 +82,7 @@ export const InAppNotificationToast: React.FC = () => {
   };
 
   return (
-    <div className="fixed bottom-5 right-5 z-50 max-w-sm w-full pointer-events-none">
+    <div className="fixed bottom-4 left-4 right-4 sm:bottom-5 sm:left-auto sm:right-5 z-50 sm:max-w-sm sm:w-full pointer-events-none">
       <AnimatePresence>
         {activeToast && (
           <motion.div

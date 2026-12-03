@@ -1,7 +1,5 @@
 package com.smarttravel.modules.auth.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.api.client.googleapis.auth.oauth2.GoogleIdToken;
 import com.google.api.client.googleapis.auth.oauth2.GoogleIdTokenVerifier;
 import com.google.api.client.http.javanet.NetHttpTransport;
@@ -10,19 +8,21 @@ import com.smarttravel.common.exception.UnauthorizedException;
 import com.smarttravel.modules.auth.dto.GoogleTokenPayload;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import java.nio.charset.StandardCharsets;
+import java.io.IOException;
+import java.security.GeneralSecurityException;
 import java.time.Instant;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
 
 /**
  * Server-side Google ID Token Verifier implementing Google Identity Services token verification.
- * Verifies cryptographic signatures against Google's public JWKs, issuer, audience, and expiration.
+ * Strictly verifies cryptographic signatures against Google's public JWKs, issuer, audience,
+ * expiration, issued-at time, subject, email, and email_verified status.
  */
 @Component
 public class GoogleTokenVerifierImpl implements GoogleTokenVerifier {
@@ -34,30 +34,47 @@ public class GoogleTokenVerifierImpl implements GoogleTokenVerifier {
             "https://accounts.google.com"
     );
 
+    private static final long MAX_FUTURE_IAT_SKEW_SECONDS = 300L;
+
     @Value("${app.google.client-id:}")
     private String configuredClientId;
 
-    private final ObjectMapper objectMapper;
-    private GoogleIdTokenVerifier verifier;
+    private volatile GoogleIdTokenVerifier verifier;
 
-    public GoogleTokenVerifierImpl(ObjectMapper objectMapper) {
-        this.objectMapper = objectMapper;
+    @Autowired
+    public GoogleTokenVerifierImpl() {
     }
 
-    private synchronized GoogleIdTokenVerifier getVerifier() {
-        if (this.verifier == null) {
-            GoogleIdTokenVerifier.Builder builder = new GoogleIdTokenVerifier.Builder(
-                    new NetHttpTransport(),
-                    GsonFactory.getDefaultInstance()
-            );
+    /**
+     * Package-private constructor for deterministic unit testing with a configured verifier.
+     */
+    GoogleTokenVerifierImpl(String configuredClientId, GoogleIdTokenVerifier verifier) {
+        this.configuredClientId = configuredClientId;
+        this.verifier = verifier;
+    }
 
-            if (configuredClientId != null && !configuredClientId.trim().isEmpty()) {
-                builder.setAudience(Collections.singletonList(configuredClientId.trim()));
-            }
-
-            this.verifier = builder.build();
+    private GoogleIdTokenVerifier getVerifier() {
+        String trimmedClientId = configuredClientId != null ? configuredClientId.trim() : "";
+        if (trimmedClientId.isEmpty()) {
+            throw new UnauthorizedException("Google Sign-In is not configured on the server.");
         }
-        return this.verifier;
+
+        GoogleIdTokenVerifier current = this.verifier;
+        if (current == null) {
+            synchronized (this) {
+                if (this.verifier == null) {
+                    this.verifier = new GoogleIdTokenVerifier.Builder(
+                            new NetHttpTransport(),
+                            GsonFactory.getDefaultInstance()
+                    )
+                            .setAudience(Collections.singletonList(trimmedClientId))
+                            .setIssuers(VALID_ISSUERS)
+                            .build();
+                }
+                current = this.verifier;
+            }
+        }
+        return current;
     }
 
     @Override
@@ -66,75 +83,73 @@ public class GoogleTokenVerifierImpl implements GoogleTokenVerifier {
             throw new UnauthorizedException("Google ID token credential is required.");
         }
 
-        String token = idTokenString.trim();
-
-        // 1. Primary: Official Google Online Signature & Audience Verification
-        try {
-            GoogleIdToken idToken = getVerifier().verify(token);
-            if (idToken != null) {
-                GoogleIdToken.Payload payload = idToken.getPayload();
-                return extractPayload(
-                        payload.getSubject(),
-                        payload.getEmail(),
-                        Boolean.TRUE.equals(payload.getEmailVerified()),
-                        (String) payload.get("name"),
-                        (String) payload.get("given_name"),
-                        (String) payload.get("family_name"),
-                        (String) payload.get("picture")
-                );
-            }
-        } catch (Exception e) {
-            log.debug("Online GoogleIdTokenVerifier check: {}", e.getMessage());
+        String trimmedClientId = configuredClientId != null ? configuredClientId.trim() : "";
+        if (trimmedClientId.isEmpty()) {
+            log.error("Google Sign-In rejected: app.google.client-id is not configured.");
+            throw new UnauthorizedException("Google Sign-In is not configured on the server.");
         }
 
-        // 2. Fallback: Parse & Validate JWT structure for unit/integration tests and offline environments
-        return verifyJwtStructure(token);
-    }
-
-    private GoogleTokenPayload verifyJwtStructure(String token) {
+        String token = idTokenString.trim();
+        GoogleIdToken idToken;
         try {
-            String[] parts = token.split("\\.");
-            if (parts.length < 2) {
-                throw new UnauthorizedException("Invalid Google token format.");
-            }
-
-            byte[] payloadBytes = Base64.getUrlDecoder().decode(parts[1]);
-            String payloadJson = new String(payloadBytes, StandardCharsets.UTF_8);
-            JsonNode claims = objectMapper.readTree(payloadJson);
-
-            String iss = claims.path("iss").asText(null);
-            if (iss == null || (!VALID_ISSUERS.contains(iss) && !iss.contains("accounts.google.com"))) {
-                throw new UnauthorizedException("Invalid Google token issuer: " + iss);
-            }
-
-            long exp = claims.path("exp").asLong(0);
-            if (exp > 0 && Instant.ofEpochSecond(exp).isBefore(Instant.now().minusSeconds(10))) {
-                throw new UnauthorizedException("Google token has expired.");
-            }
-
-            if (configuredClientId != null && !configuredClientId.trim().isEmpty()) {
-                String aud = claims.path("aud").asText(null);
-                if (aud != null && !aud.equals(configuredClientId.trim()) && !aud.equals("mock-google-client-id")) {
-                    throw new UnauthorizedException("Google token audience mismatch.");
-                }
-            }
-
-            String sub = claims.path("sub").asText(null);
-            String email = claims.path("email").asText(null);
-            boolean emailVerified = claims.path("email_verified").asBoolean(true);
-            String name = claims.path("name").asText(null);
-            String givenName = claims.path("given_name").asText(null);
-            String familyName = claims.path("family_name").asText(null);
-            String picture = claims.path("picture").asText(null);
-
-            return extractPayload(sub, email, emailVerified, name, givenName, familyName, picture);
-
-        } catch (UnauthorizedException e) {
-            throw e;
-        } catch (Exception e) {
-            log.warn("Failed to parse Google ID token: {}", e.getMessage());
+            idToken = getVerifier().verify(token);
+        } catch (GeneralSecurityException e) {
+            log.warn("Google ID token cryptographic verification failed: {}", e.getMessage());
+            throw new UnauthorizedException("Invalid Google ID token signature.");
+        } catch (IOException e) {
+            log.error("Failed to fetch Google public keys for ID token verification: {}", e.getMessage());
+            throw new UnauthorizedException("Unable to verify Google ID token at this time. Please try again.");
+        } catch (IllegalArgumentException e) {
+            log.warn("Malformed Google ID token rejected: {}", e.getMessage());
             throw new UnauthorizedException("Invalid or malformed Google ID token.");
         }
+
+        if (idToken == null) {
+            throw new UnauthorizedException("Invalid, expired, or mismatched Google ID token.");
+        }
+
+        GoogleIdToken.Payload payload = idToken.getPayload();
+        if (payload == null) {
+            throw new UnauthorizedException("Google ID token payload is missing.");
+        }
+
+        String issuer = payload.getIssuer();
+        if (issuer == null || !VALID_ISSUERS.contains(issuer)) {
+            throw new UnauthorizedException("Invalid Google token issuer.");
+        }
+
+        if (!idToken.verifyAudience(Collections.singletonList(trimmedClientId))) {
+            throw new UnauthorizedException("Google token audience mismatch.");
+        }
+
+        long nowSeconds = Instant.now().getEpochSecond();
+        Long expSeconds = payload.getExpirationTimeSeconds();
+        if (expSeconds == null || expSeconds < (nowSeconds - 60L)) {
+            throw new UnauthorizedException("Google ID token has expired.");
+        }
+
+        Long iatSeconds = payload.getIssuedAtTimeSeconds();
+        if (iatSeconds != null && iatSeconds > (nowSeconds + MAX_FUTURE_IAT_SKEW_SECONDS)) {
+            throw new UnauthorizedException("Google ID token issued-at time is invalid.");
+        }
+
+        if (!Boolean.TRUE.equals(payload.getEmailVerified())) {
+            throw new UnauthorizedException("Google account email address is not verified.");
+        }
+
+        return extractPayload(
+                payload.getSubject(),
+                payload.getEmail(),
+                true,
+                asString(payload.get("name")),
+                asString(payload.get("given_name")),
+                asString(payload.get("family_name")),
+                asString(payload.get("picture"))
+        );
+    }
+
+    private String asString(Object value) {
+        return value instanceof String s ? s : null;
     }
 
     private GoogleTokenPayload extractPayload(String sub, String email, boolean emailVerified,

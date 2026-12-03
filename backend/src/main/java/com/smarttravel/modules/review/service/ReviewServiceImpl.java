@@ -3,6 +3,11 @@ package com.smarttravel.modules.review.service;
 import com.smarttravel.common.exception.BadRequestException;
 import com.smarttravel.common.exception.ConflictException;
 import com.smarttravel.common.exception.ResourceNotFoundException;
+import com.smarttravel.modules.booking.model.Booking;
+import com.smarttravel.modules.booking.model.BookingStatus;
+import com.smarttravel.modules.booking.repository.BookingRepository;
+import com.smarttravel.modules.hotel.model.HotelBooking;
+import com.smarttravel.modules.hotel.repository.HotelBookingRepository;
 import com.smarttravel.modules.review.dto.ReviewStatsDto;
 import com.smarttravel.modules.review.model.Review;
 import com.smarttravel.modules.review.model.ReviewStatus;
@@ -10,6 +15,8 @@ import com.smarttravel.modules.review.model.ReviewTargetType;
 import com.smarttravel.modules.review.repository.ReviewRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.lang.Nullable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -38,13 +45,26 @@ public class ReviewServiceImpl implements ReviewService {
     private final ReviewRepository reviewRepository;
     private final ReviewMediaStorageService mediaStorageService;
     private final MongoTemplate mongoTemplate;
+    private final BookingRepository bookingRepository;
+    private final HotelBookingRepository hotelBookingRepository;
 
     public ReviewServiceImpl(ReviewRepository reviewRepository,
                              ReviewMediaStorageService mediaStorageService,
                              MongoTemplate mongoTemplate) {
+        this(reviewRepository, mediaStorageService, mongoTemplate, null, null);
+    }
+
+    @Autowired
+    public ReviewServiceImpl(ReviewRepository reviewRepository,
+                             ReviewMediaStorageService mediaStorageService,
+                             MongoTemplate mongoTemplate,
+                             @Nullable BookingRepository bookingRepository,
+                             @Nullable HotelBookingRepository hotelBookingRepository) {
         this.reviewRepository = reviewRepository;
         this.mediaStorageService = mediaStorageService;
         this.mongoTemplate = mongoTemplate;
+        this.bookingRepository = bookingRepository;
+        this.hotelBookingRepository = hotelBookingRepository;
     }
 
     @Override
@@ -63,6 +83,14 @@ public class ReviewServiceImpl implements ReviewService {
             throw new BadRequestException("Rating must be between 1.0 and 5.0");
         }
 
+        String sanitizedBookingId = (bookingId != null && !bookingId.isBlank()) ? bookingId.trim() : null;
+        boolean verifiedPurchase = verifyBookingOwnership(userId, targetType, targetId, sanitizedBookingId);
+        if (sanitizedBookingId != null && !verifiedPurchase) {
+            log.warn("Unverified bookingId '{}' ignored for review purchase badge by user {} on {} {}",
+                    sanitizedBookingId, userId, targetType, targetId);
+            sanitizedBookingId = null;
+        }
+
         Review review = Review.builder()
                 .userId(userId)
                 .userFullName(userFullName)
@@ -78,8 +106,8 @@ public class ReviewServiceImpl implements ReviewService {
                 .status(ReviewStatus.PUBLISHED)
                 .helpfulVoters(new ArrayList<>())
                 .flaggedBy(new ArrayList<>())
-                .bookingId(bookingId)
-                .verifiedPurchase(bookingId != null && !bookingId.isBlank())
+                .bookingId(sanitizedBookingId)
+                .verifiedPurchase(verifiedPurchase)
                 .build();
 
         Review saved = reviewRepository.save(review);
@@ -361,5 +389,29 @@ public class ReviewServiceImpl implements ReviewService {
     public String getPhotoContentType(String filename) {
         String clean = (filename != null && filename.contains("/")) ? filename.substring(filename.lastIndexOf('/') + 1) : filename;
         return mediaStorageService.getContentType(clean);
+    }
+
+    private boolean verifyBookingOwnership(String userId, ReviewTargetType targetType, String targetId, String bookingId) {
+        if (bookingId == null || bookingId.isBlank() || userId == null || targetType == null || targetId == null) {
+            return false;
+        }
+        if (targetType == ReviewTargetType.FLIGHT && bookingRepository != null) {
+            Optional<Booking> match = bookingRepository.findByIdAndUserId(bookingId, userId)
+                    .or(() -> bookingRepository.findByBookingReferenceAndUserId(bookingId, userId));
+            return match.map(b -> targetId.equals(b.getFlightId())
+                    && b.getStatus() != BookingStatus.CANCELLED
+                    && b.getStatus() != BookingStatus.EXPIRED)
+                    .orElse(false);
+        }
+        if (targetType == ReviewTargetType.HOTEL && hotelBookingRepository != null) {
+            Optional<HotelBooking> match = hotelBookingRepository.findById(bookingId)
+                    .or(() -> hotelBookingRepository.findByBookingReference(bookingId));
+            return match.map(hb -> userId.equals(hb.getUserId())
+                    && targetId.equals(hb.getHotelId())
+                    && hb.getStatus() != BookingStatus.CANCELLED
+                    && hb.getStatus() != BookingStatus.EXPIRED)
+                    .orElse(false);
+        }
+        return false;
     }
 }

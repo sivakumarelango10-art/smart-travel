@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { LogIn, Lock, Mail, AlertCircle, Eye, EyeOff, Sparkles, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -19,11 +19,15 @@ export const LoginPage: React.FC = () => {
   const [slowNoticeStage, setSlowNoticeStage] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
 
-  // Parse redirect destination: check query param first (?redirect=... or ?returnUrl=...), then location.state, fallback to '/'
+  // Parse redirect destination safely: allow only relative internal paths to prevent open redirects
   const searchParams = new URLSearchParams(location.search);
   const redirectParam = searchParams.get('redirect') || searchParams.get('returnUrl');
-  const stateFrom = (location.state as any)?.from?.pathname;
-  const from = redirectParam ? decodeURIComponent(redirectParam) : (stateFrom || '/');
+  const stateFromLoc = (location.state as any)?.from;
+  const stateFrom = stateFromLoc
+    ? `${stateFromLoc.pathname || '/'}${stateFromLoc.search || ''}${stateFromLoc.hash || ''}`
+    : null;
+  const rawRedirect = redirectParam ? decodeURIComponent(redirectParam) : stateFrom;
+  const from = rawRedirect && rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/';
 
   // Proactively warm up cloud backend as soon as the user opens the Login page
   useEffect(() => {
@@ -56,7 +60,7 @@ export const LoginPage: React.FC = () => {
   };
 
 
-  const handleGoogleSuccess = async (credential: string) => {
+  const handleGoogleSuccess = useCallback(async (credential: string) => {
     try {
       setLoading(true);
       setError(null);
@@ -67,11 +71,11 @@ export const LoginPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [loginWithGoogle, rememberMe, navigate, from]);
 
-  const handleGoogleError = (errorMessage: string) => {
+  const handleGoogleError = useCallback((errorMessage: string) => {
     setError(errorMessage);
-  };
+  }, []);
 
   return (
     <div className="max-w-md mx-auto py-10 sm:py-14 px-4">

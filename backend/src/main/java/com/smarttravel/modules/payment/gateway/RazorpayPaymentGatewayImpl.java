@@ -6,6 +6,9 @@ import com.smarttravel.modules.payment.gateway.dto.RazorpayOrderDto;
 import com.smarttravel.modules.payment.gateway.dto.RazorpayRefundDto;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -37,19 +40,30 @@ public class RazorpayPaymentGatewayImpl implements RazorpayPaymentGateway {
 
     private final RazorpayProperties properties;
     private final RestTemplate restTemplate;
+    private final Environment environment;
+
+    @Value("${smarttravel.payment.razorpay.allow-simulated:true}")
+    private boolean allowSimulated = true;
 
     @org.springframework.beans.factory.annotation.Autowired
-    public RazorpayPaymentGatewayImpl(RazorpayProperties properties) {
+    public RazorpayPaymentGatewayImpl(RazorpayProperties properties,
+                                      @org.springframework.beans.factory.annotation.Autowired(required = false) Environment environment) {
         this.properties = properties;
+        this.environment = environment;
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(4000);
         requestFactory.setReadTimeout(5000);
         this.restTemplate = new RestTemplate(requestFactory);
     }
 
+    public RazorpayPaymentGatewayImpl(RazorpayProperties properties) {
+        this(properties, (Environment) null);
+    }
+
     public RazorpayPaymentGatewayImpl(RazorpayProperties properties, RestTemplate restTemplate) {
         this.properties = properties;
         this.restTemplate = restTemplate;
+        this.environment = null;
     }
 
     @Override
@@ -126,20 +140,26 @@ public class RazorpayPaymentGatewayImpl implements RazorpayPaymentGateway {
             return false;
         }
 
-        // Support simulated signatures in sandbox/demo/test mode
+        boolean isProdProfile = environment != null && environment.acceptsProfiles(Profiles.of("prod"));
+        boolean simulatedPermitted = allowSimulated && !isProdProfile;
+
+        // Support simulated signatures ONLY in non-production dev/sandbox environments
         boolean isSimulated = signature.startsWith("sim_") || signature.startsWith("mock_") || signature.startsWith("rzp_test_")
                 || signature.startsWith("sig_mock_") || signature.startsWith("sig_sim_") || signature.startsWith("test_")
                 || signature.equals("valid_signature_hex") || signature.equals("sig_valid_hex")
                 || (paymentId != null && (paymentId.startsWith("mock_") || paymentId.startsWith("sim_") || paymentId.startsWith("test_") || paymentId.startsWith("pay_mock_")))
                 || (orderId != null && (orderId.startsWith("order_mock_") || orderId.startsWith("mock_")));
-        if (isSimulated) {
+        if (simulatedPermitted && isSimulated) {
             log.info("Sandbox/simulated payment signature accepted for orderId: {}, paymentId: {}", orderId, paymentId);
             return true;
         }
 
         String secret = properties.getKeySecret();
         if (secret == null || secret.isBlank()) {
-            // Fallback development secret
+            if (!simulatedPermitted) {
+                log.error("Payment signature verification rejected: RAZORPAY_KEY_SECRET is not configured in production.");
+                return false;
+            }
             secret = "smarttravel_dev_secret_key";
         }
 

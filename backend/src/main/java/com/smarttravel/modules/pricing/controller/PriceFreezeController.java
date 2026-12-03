@@ -1,6 +1,7 @@
 package com.smarttravel.modules.pricing.controller;
 
 import com.smarttravel.common.response.ApiResponse;
+import com.smarttravel.common.security.SecurityUtils;
 import com.smarttravel.modules.flight.model.CabinClass;
 import com.smarttravel.modules.pricing.model.PriceFreeze;
 import com.smarttravel.modules.pricing.service.PriceFreezeService;
@@ -35,9 +36,8 @@ public class PriceFreezeController {
     @PostMapping
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<PriceFreeze>> createFreeze(
-            @Valid @RequestBody CreateFreezeRequest request,
-            Authentication authentication) {
-        String userId = authentication.getName();
+            @Valid @RequestBody CreateFreezeRequest request) {
+        String userId = SecurityUtils.getRequiredCurrentUserId();
         PriceFreeze freeze = priceFreezeService.createFreeze(
                 userId, request.flightId(), request.cabinClass(), request.passengerCount());
         return ResponseEntity.ok(ApiResponse.success("Price freeze created", freeze));
@@ -46,8 +46,8 @@ public class PriceFreezeController {
     @Operation(summary = "Get all price freezes for current user")
     @GetMapping
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<List<PriceFreeze>>> getUserFreezes(Authentication authentication) {
-        String userId = authentication.getName();
+    public ResponseEntity<ApiResponse<List<PriceFreeze>>> getUserFreezes() {
+        String userId = SecurityUtils.getRequiredCurrentUserId();
         List<PriceFreeze> freezes = priceFreezeService.getUserFreezes(userId);
         return ResponseEntity.ok(ApiResponse.success("Price freezes retrieved", freezes));
     }
@@ -56,9 +56,8 @@ public class PriceFreezeController {
     @GetMapping("/{freezeId}")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<PriceFreeze>> getFreeze(
-            @PathVariable String freezeId,
-            Authentication authentication) {
-        String userId = authentication.getName();
+            @PathVariable String freezeId) {
+        String userId = SecurityUtils.getRequiredCurrentUserId();
         PriceFreeze freeze = priceFreezeService.getFreezeById(freezeId, userId);
         return ResponseEntity.ok(ApiResponse.success("Price freeze retrieved", freeze));
     }
@@ -67,9 +66,8 @@ public class PriceFreezeController {
     @PostMapping("/{freezeId}/cancel")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<PriceFreeze>> cancelFreeze(
-            @PathVariable String freezeId,
-            Authentication authentication) {
-        String userId = authentication.getName();
+            @PathVariable String freezeId) {
+        String userId = SecurityUtils.getRequiredCurrentUserId();
         PriceFreeze freeze = priceFreezeService.cancelFreeze(freezeId, userId);
         return ResponseEntity.ok(ApiResponse.success("Price freeze cancelled", freeze));
     }

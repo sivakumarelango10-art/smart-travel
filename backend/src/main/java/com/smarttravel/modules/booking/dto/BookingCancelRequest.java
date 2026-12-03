@@ -1,5 +1,6 @@
 package com.smarttravel.modules.booking.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Size;
 
@@ -10,6 +11,7 @@ import jakarta.validation.constraints.Size;
 public class BookingCancelRequest {
 
     @Schema(description = "Optional reason for cancellation", example = "Change of travel plans")
+    @JsonAlias("cancellationReason")
     @Size(max = 255, message = "Cancellation reason must not exceed 255 characters")
     private String reason;
 

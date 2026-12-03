@@ -26,7 +26,7 @@ export const bookingService = {
 
   async cancelBooking(bookingId: string, reason: string): Promise<ApiResponse<Booking>> {
     const res = await apiClient.patch<ApiResponse<Booking>>(`/v1/bookings/${bookingId}/cancel`, {
-      cancellationReason: reason,
+      reason,
     });
     return res.data;
   },

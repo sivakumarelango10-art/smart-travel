@@ -60,32 +60,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = async (credentials: LoginRequest) => {
     const res = await authService.login(credentials);
-    if (res.success && res.data?.user) {
-      setUser(res.data.user);
-      // Asynchronously refresh full profile details in background without delaying navigation
-      authService.getProfile().then((profRes) => {
-        if (profRes.success && profRes.data) {
-          setUser(profRes.data);
-        }
-      }).catch(() => {
-        // Fallback remains user summary from login
-      });
+    if (!res.success || !res.data?.accessToken || !res.data?.user) {
+      throw new Error(res.message || 'Authentication failed. Please check your credentials.');
     }
+    setUser(res.data.user);
+    // Asynchronously refresh full profile details in background without delaying navigation
+    authService.getProfile().then((profRes) => {
+      if (profRes.success && profRes.data) {
+        setUser(profRes.data);
+      }
+    }).catch(() => {
+      // Fallback remains user summary from login
+    });
   };
 
   const loginWithGoogle = async (credential: string, rememberMe: boolean = true) => {
     const res = await authService.loginWithGoogle(credential, rememberMe);
-    if (res.success && res.data?.user) {
-      setUser(res.data.user);
-      // Asynchronously refresh full profile details in background without delaying navigation
-      authService.getProfile().then((profRes) => {
-        if (profRes.success && profRes.data) {
-          setUser(profRes.data);
-        }
-      }).catch(() => {
-        // Fallback remains user summary from Google login
-      });
+    if (!res.success || !res.data?.accessToken || !res.data?.user) {
+      throw new Error(res.message || 'Google authentication failed. Please try again.');
     }
+    setUser(res.data.user);
+    // Asynchronously refresh full profile details in background without delaying navigation
+    authService.getProfile().then((profRes) => {
+      if (profRes.success && profRes.data) {
+        setUser(profRes.data);
+      }
+    }).catch(() => {
+      // Fallback remains user summary from Google login
+    });
   };
 
   const register = async (data: RegisterRequest) => {

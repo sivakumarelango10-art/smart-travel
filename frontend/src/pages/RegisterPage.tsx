@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { UserPlus, User, Lock, Mail, Phone, AlertCircle, Check, X, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -21,17 +21,21 @@ export const RegisterPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Parse redirect destination: check query param first (?redirect=... or ?returnUrl=...), then location.state, fallback to '/'
+  // Parse redirect destination safely: allow only relative internal paths to prevent open redirects
   const searchParams = new URLSearchParams(location.search);
   const redirectParam = searchParams.get('redirect') || searchParams.get('returnUrl');
-  const stateFrom = (location.state as any)?.from?.pathname;
-  const from = redirectParam ? decodeURIComponent(redirectParam) : (stateFrom || '/');
+  const stateFromLoc = (location.state as any)?.from;
+  const stateFrom = stateFromLoc
+    ? `${stateFromLoc.pathname || '/'}${stateFromLoc.search || ''}${stateFromLoc.hash || ''}`
+    : null;
+  const rawRedirect = redirectParam ? decodeURIComponent(redirectParam) : stateFrom;
+  const from = rawRedirect && rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/';
 
   useEffect(() => {
     warmupBackend();
   }, []);
 
-  const handleGoogleSuccess = async (credential: string) => {
+  const handleGoogleSuccess = useCallback(async (credential: string) => {
     try {
       setLoading(true);
       setError(null);
@@ -42,7 +46,9 @@ export const RegisterPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [loginWithGoogle, navigate, from]);
+
+  const handleGoogleError = useCallback((msg: string) => setError(msg), []);
 
   // Real-time password rules
   const hasMinLength = password.length >= 8;
@@ -112,7 +118,7 @@ export const RegisterPage: React.FC = () => {
         <div className="space-y-4">
           <GoogleSignInButton
             onSuccess={handleGoogleSuccess}
-            onError={(msg) => setError(msg)}
+            onError={handleGoogleError}
             disabled={loading}
             text="signup_with"
           />

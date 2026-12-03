@@ -1,6 +1,7 @@
 package com.smarttravel.modules.flight.tracking.controller;
 
 import com.smarttravel.common.response.ApiResponse;
+import com.smarttravel.common.security.SecurityUtils;
 import com.smarttravel.modules.flight.tracking.dto.TrackedFlightResponse;
 import com.smarttravel.modules.flight.tracking.service.FlightTrackingService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -31,9 +32,8 @@ public class FlightTrackingController {
     @PostMapping("/{flightId}/track")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<TrackedFlightResponse>> trackFlight(
-            @PathVariable String flightId,
-            Authentication authentication) {
-        String userId = authentication.getName();
+            @PathVariable String flightId) {
+        String userId = SecurityUtils.getRequiredCurrentUserId();
         TrackedFlightResponse response = flightTrackingService.trackFlight(flightId, userId);
         return ResponseEntity.ok(ApiResponse.success("Flight tracking activated", response));
     }
@@ -42,9 +42,8 @@ public class FlightTrackingController {
     @DeleteMapping("/{flightId}/track")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<Void>> untrackFlight(
-            @PathVariable String flightId,
-            Authentication authentication) {
-        String userId = authentication.getName();
+            @PathVariable String flightId) {
+        String userId = SecurityUtils.getRequiredCurrentUserId();
         flightTrackingService.untrackFlight(flightId, userId);
         return ResponseEntity.ok(ApiResponse.success("Flight tracking deactivated"));
     }
@@ -52,9 +51,8 @@ public class FlightTrackingController {
     @Operation(summary = "List all tracked flights", description = "Returns all actively tracked flights with live operational status")
     @GetMapping("/tracked")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<List<TrackedFlightResponse>>> getTrackedFlights(
-            Authentication authentication) {
-        String userId = authentication.getName();
+    public ResponseEntity<ApiResponse<List<TrackedFlightResponse>>> getTrackedFlights() {
+        String userId = SecurityUtils.getRequiredCurrentUserId();
         List<TrackedFlightResponse> tracked = flightTrackingService.getTrackedFlights(userId);
         return ResponseEntity.ok(ApiResponse.success("Tracked flights retrieved", tracked));
     }
@@ -63,9 +61,8 @@ public class FlightTrackingController {
     @GetMapping("/{flightId}/track/status")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<Boolean>> isTracking(
-            @PathVariable String flightId,
-            Authentication authentication) {
-        String userId = authentication.getName();
+            @PathVariable String flightId) {
+        String userId = SecurityUtils.getRequiredCurrentUserId();
         boolean tracking = flightTrackingService.isTracking(flightId, userId);
         return ResponseEntity.ok(ApiResponse.success("Tracking status retrieved", tracking));
     }

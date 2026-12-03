@@ -46,11 +46,18 @@ public class RazorpayStandardCheckoutController {
     private final RazorpayPaymentGateway paymentGateway;
     private final RestTemplate restTemplate;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public RazorpayStandardCheckoutController(RazorpayProperties razorpayProperties,
                                               RazorpayPaymentGateway paymentGateway) {
+        this(razorpayProperties, paymentGateway, new RestTemplate());
+    }
+
+    RazorpayStandardCheckoutController(RazorpayProperties razorpayProperties,
+                                       RazorpayPaymentGateway paymentGateway,
+                                       RestTemplate restTemplate) {
         this.razorpayProperties = razorpayProperties;
         this.paymentGateway = paymentGateway;
-        this.restTemplate = new RestTemplate();
+        this.restTemplate = restTemplate;
     }
 
     // =========================================================================
@@ -268,7 +275,11 @@ public class RazorpayStandardCheckoutController {
         // 2. Cryptographic HMAC-SHA256 Verification: HMAC-SHA256(orderId + "|" + paymentId, KEY_SECRET)
         String keySecret = razorpayProperties.getKeySecret();
         if (keySecret == null || keySecret.isBlank()) {
-            keySecret = "smarttravel_dev_secret_key";
+            log.error("Standard payment verification failed: RAZORPAY_KEY_SECRET is not configured.");
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
+                    "success", false,
+                    "message", "Payment gateway secret is not configured"
+            ));
         }
 
         try {
@@ -303,7 +314,7 @@ public class RazorpayStandardCheckoutController {
             log.error("Error calculating HMAC-SHA256 signature for orderId: {}", orderId, ex);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
                     "success", false,
-                    "message", "Error calculating HMAC-SHA256 signature: " + ex.getMessage()
+                    "message", "Unable to verify payment signature"
             ));
         }
     }

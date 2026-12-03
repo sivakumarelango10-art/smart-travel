@@ -191,13 +191,11 @@ public class BookingServiceImpl implements BookingService {
             fareSnapshot = fareCalculationService.calculateFare(basePrice, cabinClass, passengerCount);
         }
 
-        // Apply promotional coupon discount if provided
+        // Apply promotional coupon discount if provided (authoritative server-side calculation only)
         BigDecimal discountAmount = BigDecimal.ZERO;
         String couponCode = request.getCouponCode() != null ? request.getCouponCode().trim().toUpperCase() : null;
         if (couponCode != null && !couponCode.isBlank()) {
             discountAmount = calculateCouponDiscount(couponCode, fareSnapshot.getTotalAmount());
-        } else if (request.getDiscountAmount() != null && request.getDiscountAmount().compareTo(BigDecimal.ZERO) > 0) {
-            discountAmount = request.getDiscountAmount().min(fareSnapshot.getTotalAmount());
         }
 
         if (discountAmount.compareTo(BigDecimal.ZERO) > 0) {

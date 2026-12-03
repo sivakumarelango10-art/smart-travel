@@ -1,6 +1,7 @@
 package com.smarttravel.modules.recommendation.controller;
 
 import com.smarttravel.common.response.ApiResponse;
+import com.smarttravel.common.security.SecurityUtils;
 import com.smarttravel.modules.recommendation.dto.RecommendationItem;
 import com.smarttravel.modules.recommendation.dto.UserPreferenceProfileDto;
 import com.smarttravel.modules.recommendation.model.RecommendationFeedback;
@@ -111,9 +112,8 @@ public class RecommendationController {
     @GetMapping("/history")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<List<UserActivity>>> getUserActivityHistory(
-            @RequestParam(defaultValue = "20") int limit,
-            Authentication authentication) {
-        String userId = authentication.getName();
+            @RequestParam(defaultValue = "20") int limit) {
+        String userId = SecurityUtils.getRequiredCurrentUserId();
         List<UserActivity> history = recommendationService.getUserActivityHistory(userId, Math.min(limit, 50));
         return ResponseEntity.ok(ApiResponse.success("Activity history retrieved", history));
     }
@@ -141,10 +141,13 @@ public class RecommendationController {
     // ── Helper ─────────────────────────────────────────────────────────────────
 
     private String getUserIdOrNull(Authentication authentication) {
-        if (authentication != null && authentication.isAuthenticated() && !authentication.getName().equals("anonymousUser")) {
-            return authentication.getName();
-        }
-        return null;
+        return SecurityUtils.getCurrentUserId()
+                .orElseGet(() -> {
+                    if (authentication != null && authentication.isAuthenticated() && !"anonymousUser".equals(authentication.getName())) {
+                        return authentication.getName();
+                    }
+                    return null;
+                });
     }
 
     // ── Request DTOs ───────────────────────────────────────────────────────────

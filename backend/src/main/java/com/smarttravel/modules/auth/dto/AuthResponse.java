@@ -12,6 +12,9 @@ public class AuthResponse {
     @Schema(description = "JWT Access Token")
     private String accessToken;
 
+    @Schema(description = "JWT Refresh Token")
+    private String refreshToken;
+
     @Schema(description = "Token Type", example = "Bearer")
     private String tokenType = "Bearer";
 
@@ -61,6 +64,7 @@ public class AuthResponse {
 
     public static class Builder {
         private String accessToken;
+        private String refreshToken;
         private String tokenType = "Bearer";
         private long expiresIn;
         private UserSummaryDto user;
@@ -73,6 +77,11 @@ public class AuthResponse {
 
         public Builder accessToken(String accessToken) {
             this.accessToken = accessToken;
+            return this;
+        }
+
+        public Builder refreshToken(String refreshToken) {
+            this.refreshToken = refreshToken;
             return this;
         }
 
@@ -129,6 +138,7 @@ public class AuthResponse {
 
         public AuthResponse build() {
             AuthResponse response = new AuthResponse(accessToken, tokenType, expiresIn, user);
+            response.setRefreshToken(refreshToken);
             if (response.getUser() == null && (userId != null || email != null || fullName != null || roles != null)) {
                 response.setUser(new UserSummaryDto(userId, fullName, email, roles));
             }
@@ -144,6 +154,14 @@ public class AuthResponse {
 
     public void setAccessToken(String accessToken) {
         this.accessToken = accessToken;
+    }
+
+    public String getRefreshToken() {
+        return refreshToken;
+    }
+
+    public void setRefreshToken(String refreshToken) {
+        this.refreshToken = refreshToken;
     }
 
     public String getTokenType() {

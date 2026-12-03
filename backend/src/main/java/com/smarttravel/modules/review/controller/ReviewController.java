@@ -111,9 +111,8 @@ public class ReviewController {
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<Page<Review>>> getMyReviews(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size,
-            Authentication authentication) {
-        String userId = authentication.getName();
+            @RequestParam(defaultValue = "10") int size) {
+        String userId = SecurityUtils.getRequiredCurrentUserId();
         Pageable pageable = PageRequest.of(page, Math.min(size, 50));
         Page<Review> reviews = reviewService.getUserReviews(userId, pageable);
         return ResponseEntity.ok(ApiResponse.success("Your reviews retrieved", reviews));

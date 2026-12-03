@@ -1,6 +1,7 @@
 package com.smarttravel.modules.auth.service;
 
 import com.smarttravel.common.exception.ForbiddenException;
+import com.smarttravel.common.exception.UnauthorizedException;
 import com.smarttravel.common.security.JwtTokenProvider;
 import com.smarttravel.modules.auth.dto.AuthResponse;
 import com.smarttravel.modules.auth.dto.GoogleLoginRequest;
@@ -258,6 +259,90 @@ class GoogleAuthServiceTest {
 
         assertThrows(ForbiddenException.class, () ->
                 authService.authenticateWithGoogle(new GoogleLoginRequest("suspended-token", true))
+        );
+    }
+
+    @Test
+    @DisplayName("12. Security: Google login with admin-prefixed email never grants ROLE_ADMIN")
+    void testAdminEmailDoesNotEscalatePrivileges() {
+        GoogleTokenPayload payload = new GoogleTokenPayload(
+                "google-sub-admin-attempt",
+                "admin.attacker@gmail.com",
+                true,
+                "Admin Attacker",
+                "Admin",
+                "Attacker",
+                null
+        );
+        when(googleTokenVerifier.verify("admin-attempt-token")).thenReturn(payload);
+        when(userRepository.findByGoogleSubject("google-sub-admin-attempt")).thenReturn(Optional.empty());
+        when(userRepository.findByNormalizedEmail("admin.attacker@gmail.com")).thenReturn(Optional.empty());
+        when(userRepository.findByEmail("admin.attacker@gmail.com")).thenReturn(Optional.empty());
+        when(passwordEncoder.encode(anyString())).thenReturn("$2a$10$hash");
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+            User u = inv.getArgument(0);
+            u.setId("usr_non_admin");
+            return u;
+        });
+        when(jwtTokenProvider.generateTokenFromUserIdAndEmail(anyString(), anyString(), anyList(), anyBoolean()))
+                .thenReturn("user-only-jwt");
+
+        AuthResponse response = authService.authenticateWithGoogle(new GoogleLoginRequest("admin-attempt-token", true));
+
+        assertNotNull(response);
+        assertEquals(1, response.getUser().getRoles().size());
+        assertTrue(response.getUser().getRoles().contains("ROLE_USER"));
+        assertTrue(response.getUser().getRoles().stream().noneMatch(r -> r.contains("ADMIN")));
+    }
+
+    @Test
+    @DisplayName("13. Security: Unverified Google email is rejected before account lookup or linking")
+    void testUnverifiedGoogleEmailRejectedInService() {
+        GoogleTokenPayload payload = new GoogleTokenPayload(
+                "sub-unverified",
+                "victim@smarttravel.com",
+                false,
+                "Victim",
+                "Victim",
+                "User",
+                null
+        );
+        when(googleTokenVerifier.verify("unverified-cred")).thenReturn(payload);
+
+        assertThrows(UnauthorizedException.class, () ->
+                authService.authenticateWithGoogle(new GoogleLoginRequest("unverified-cred", true))
+        );
+    }
+
+    @Test
+    @DisplayName("14. Security: Conflicting googleSubject for existing email is rejected")
+    void testConflictingGoogleSubjectRejected() {
+        GoogleTokenPayload payload = new GoogleTokenPayload(
+                "attacker-google-sub",
+                "existing.google@gmail.com",
+                true,
+                "User",
+                "User",
+                "Name",
+                null
+        );
+        when(googleTokenVerifier.verify("conflict-cred")).thenReturn(payload);
+
+        User existing = User.builder()
+                .id("usr_existing_google")
+                .email("existing.google@gmail.com")
+                .normalizedEmail("existing.google@gmail.com")
+                .googleSubject("legitimate-google-sub")
+                .roles(Set.of(Role.ROLE_USER))
+                .accountStatus(AccountStatus.ACTIVE)
+                .active(true)
+                .build();
+
+        when(userRepository.findByGoogleSubject("attacker-google-sub")).thenReturn(Optional.empty());
+        when(userRepository.findByNormalizedEmail("existing.google@gmail.com")).thenReturn(Optional.of(existing));
+
+        assertThrows(UnauthorizedException.class, () ->
+                authService.authenticateWithGoogle(new GoogleLoginRequest("conflict-cred", true))
         );
     }
 }

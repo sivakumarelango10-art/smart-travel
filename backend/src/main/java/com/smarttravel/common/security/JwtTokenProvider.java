@@ -85,10 +85,54 @@ public class JwtTokenProvider {
                 .claim("email", email)
                 .claim("roles", roles)
                 .claim("rememberMe", rememberMe)
+                .claim("type", "access")
                 .issuedAt(now)
                 .expiration(expiryDate)
                 .signWith(getSigningKey())
                 .compact();
+    }
+
+    public String generateRefreshToken(String userId, String email, List<String> roles, boolean rememberMe) {
+        Date now = new Date();
+        long refreshExpirationMs = rememberMe ? 30L * 24 * 60 * 60 * 1000L : 7L * 24 * 60 * 60 * 1000L;
+        Date expiryDate = new Date(now.getTime() + refreshExpirationMs);
+
+        return Jwts.builder()
+                .subject(userId)
+                .claim("email", email)
+                .claim("roles", roles)
+                .claim("rememberMe", rememberMe)
+                .claim("type", "refresh")
+                .issuedAt(now)
+                .expiration(expiryDate)
+                .signWith(getSigningKey())
+                .compact();
+    }
+
+    public boolean isRefreshToken(String token) {
+        try {
+            Claims claims = Jwts.parser()
+                    .verifyWith(getSigningKey())
+                    .build()
+                    .parseSignedClaims(token)
+                    .getPayload();
+            return "refresh".equals(claims.get("type", String.class));
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    public boolean isRememberMeToken(String token) {
+        try {
+            Claims claims = Jwts.parser()
+                    .verifyWith(getSigningKey())
+                    .build()
+                    .parseSignedClaims(token)
+                    .getPayload();
+            return Boolean.TRUE.equals(claims.get("rememberMe", Boolean.class));
+        } catch (Exception ex) {
+            return false;
+        }
     }
 
     public String getUserIdFromToken(String token) {

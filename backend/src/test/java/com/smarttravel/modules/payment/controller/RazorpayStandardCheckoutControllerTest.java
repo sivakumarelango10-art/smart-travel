@@ -14,8 +14,14 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.client.RestTemplate;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -23,6 +29,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
 import java.util.Map;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -44,6 +53,9 @@ class RazorpayStandardCheckoutControllerTest {
     private MockMvc mockMvc;
 
     @Autowired
+    private RazorpayStandardCheckoutController controller;
+
+    @Autowired
     private ObjectMapper objectMapper;
 
     @MockBean
@@ -61,8 +73,8 @@ class RazorpayStandardCheckoutControllerTest {
     @MockBean
     private com.smarttravel.common.security.JwtAuthenticationFilter jwtAuthenticationFilter;
 
-    private static final String TEST_KEY_ID = "rzp_test_TdmwlBNwLKKPnN";
-    private static final String TEST_KEY_SECRET = "BsKfWsuT3TMxdLf5zE7CJISs";
+    private static final String TEST_KEY_ID = "rzp_test_dummyKeyId123";
+    private static final String TEST_KEY_SECRET = "dummy_test_secret_456";
 
     @BeforeEach
     void setUp() {
@@ -89,7 +101,17 @@ class RazorpayStandardCheckoutControllerTest {
 
     @Test
     @DisplayName("Create Order: successfully returns order_id, amount, and currency")
+    @SuppressWarnings("unchecked")
     void testCreateOrderSuccess() throws Exception {
+        RestTemplate mockRestTemplate = mock(RestTemplate.class);
+        when(mockRestTemplate.exchange(
+                eq("https://api.razorpay.com/v1/orders"),
+                eq(HttpMethod.POST),
+                any(HttpEntity.class),
+                any(ParameterizedTypeReference.class)
+        )).thenReturn(ResponseEntity.ok(Map.of("id", "order_rzp_mock_12345", "status", "created")));
+        ReflectionTestUtils.setField(controller, "restTemplate", mockRestTemplate);
+
         Map<String, Object> req = Map.of(
                 "amount", 50000, // 500 INR
                 "currency", "INR",
@@ -100,7 +122,7 @@ class RazorpayStandardCheckoutControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(req)))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.order_id").isNotEmpty())
+                .andExpect(jsonPath("$.order_id").value("order_rzp_mock_12345"))
                 .andExpect(jsonPath("$.amount").value(50000))
                 .andExpect(jsonPath("$.currency").value("INR"))
                 .andExpect(jsonPath("$.key_id").value(TEST_KEY_ID));

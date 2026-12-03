@@ -384,4 +384,34 @@ class AuthServiceTest {
 
         SecurityContextHolder.clearContext();
     }
+
+    @Test
+    @DisplayName("13. Refresh token rotates access & refresh tokens when valid")
+    void testRefreshTokenSuccess() {
+        when(jwtTokenProvider.isRefreshToken("valid-refresh-jwt")).thenReturn(true);
+        when(jwtTokenProvider.getUserIdFromToken("valid-refresh-jwt")).thenReturn("user-123");
+        when(jwtTokenProvider.isRememberMeToken("valid-refresh-jwt")).thenReturn(true);
+        when(userRepository.findById("user-123")).thenReturn(Optional.of(sampleUser));
+        when(jwtTokenProvider.generateTokenFromUserIdAndEmail(anyString(), anyString(), org.mockito.ArgumentMatchers.anyList(), eq(true)))
+                .thenReturn("rotated-access-jwt");
+        when(jwtTokenProvider.generateRefreshToken(anyString(), anyString(), org.mockito.ArgumentMatchers.anyList(), eq(true)))
+                .thenReturn("rotated-refresh-jwt");
+        when(jwtTokenProvider.getJwtExpirationMs(true)).thenReturn(2592000000L);
+
+        AuthResponse response = authService.refreshToken("valid-refresh-jwt");
+
+        assertNotNull(response);
+        assertEquals("rotated-access-jwt", response.getAccessToken());
+        assertEquals("rotated-refresh-jwt", response.getRefreshToken());
+        assertEquals(2592000000L, response.getExpiresIn());
+    }
+
+    @Test
+    @DisplayName("14. Refresh token rejects non-refresh or invalid tokens")
+    void testRefreshTokenRejectedWhenInvalid() {
+        when(jwtTokenProvider.isRefreshToken("access-only-jwt")).thenReturn(false);
+
+        assertThrows(UnauthorizedException.class, () -> authService.refreshToken("access-only-jwt"));
+        assertThrows(UnauthorizedException.class, () -> authService.refreshToken(" "));
+    }
 }

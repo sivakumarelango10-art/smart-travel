@@ -271,6 +271,10 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
         return booking;
       }
     } catch (err: any) {
+      if (err?.status === 401 || err?.status === 403) {
+        throw new Error('Please sign in to complete your hotel reservation.');
+      }
+
       const msg = (err?.message || '').toLowerCase();
       const isStandbyOrNetwork =
         msg.includes('waking up') ||
@@ -278,14 +282,12 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
         err?.status === 502 ||
         err?.status === 503 ||
         err?.status === 504 ||
-        err?.status === 401 ||
-        err?.status === 403 ||
         err?.code === 'ECONNABORTED' ||
         err?.error === 'SERVICE_WAKING_UP';
 
       // If instant demo mode or backend is cold-starting/sleeping:
       // Guarantee instant confirmation so the user is never blocked by cloud standby
-      if (isInstantDemo || isStandbyOrNetwork || method === 'INSTANT' || method === 'UPI') {
+      if (isInstantDemo || isStandbyOrNetwork || method === 'INSTANT') {
         const localBooking = createLocalBookingRecord(method);
         return localBooking;
       }

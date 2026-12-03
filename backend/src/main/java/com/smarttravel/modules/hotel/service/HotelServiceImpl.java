@@ -121,12 +121,11 @@ public class HotelServiceImpl implements HotelService {
         hotel = hotelRepository.findById(underscored);
         if (hotel.isPresent()) return hotel.get();
 
-        // Fallback to in-memory catalog generator if ID was generated dynamically or seeded under different key
+        // Fallback to in-memory catalog generator only if exact ID matches a known catalog hotel
         List<Hotel> catalog = com.smarttravel.modules.hotel.seeder.HotelCatalogGenerator.generateAllHotels();
         Hotel matched = catalog.stream()
                 .filter(h -> h.getId().equalsIgnoreCase(cleanId) || h.getId().equalsIgnoreCase(hyphenated))
                 .findFirst()
-                .or(() -> catalog.stream().findFirst())
                 .orElse(null);
 
         if (matched != null) {
@@ -151,10 +150,13 @@ public class HotelServiceImpl implements HotelService {
     @Override
     public RoomType getRoomType(String hotelId, String roomTypeId) {
         Hotel hotel = getHotelById(hotelId);
+        if (hotel.getRoomTypes() == null || hotel.getRoomTypes().isEmpty()) {
+            throw new ResourceNotFoundException("RoomType", "id", roomTypeId);
+        }
         return hotel.getRoomTypes().stream()
-                .filter(rt -> roomTypeId.equals(rt.getId()))
+                .filter(rt -> roomTypeId != null && roomTypeId.equalsIgnoreCase(rt.getId()))
                 .findFirst()
-                .orElseGet(() -> hotel.getRoomTypes().get(0));
+                .orElseThrow(() -> new ResourceNotFoundException("RoomType", "id", roomTypeId));
     }
 
     @Override

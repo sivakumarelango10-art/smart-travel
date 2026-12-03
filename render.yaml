@@ -44,6 +44,10 @@ services:
       - key: CORS_ALLOWED_ORIGINS
         sync: false
 
+      # Google Identity Services (OAuth 2.0 Web Client ID)
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+
       # Razorpay Payment Integration
       - key: RAZORPAY_ENABLED
         value: "true"

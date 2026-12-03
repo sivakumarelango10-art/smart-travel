@@ -71,11 +71,16 @@ public class AuthServiceImpl implements AuthService {
         }
 
         com.smarttravel.modules.auth.dto.GoogleTokenPayload payload = googleTokenVerifier.verify(request.getCredential());
+        if (!payload.emailVerified()) {
+            throw new UnauthorizedException("Google account email address must be verified.");
+        }
         String normalizedEmail = normalizeEmail(payload.email());
 
         // 1. Safe Lookup: Search by verified Google subject ID
         User user = userRepository.findByGoogleSubject(payload.subject())
                 .orElse(null);
+
+        boolean requiresSyncSave = false;
 
         // 2. If not found by googleSubject, search by verified normalized email
         if (user == null) {
@@ -84,24 +89,26 @@ public class AuthServiceImpl implements AuthService {
                     .orElse(null);
 
             if (user != null) {
-                // Link Google Identity to existing verified user
-                log.info("Linking Google subject {} to existing user ID: {}", payload.subject(), user.getId());
+                validateAccountStatus(user, "Google login");
+                if (user.getGoogleSubject() != null && !user.getGoogleSubject().isBlank()
+                        && !user.getGoogleSubject().equals(payload.subject())) {
+                    log.warn("Google login rejected: subject mismatch for existing user ID: {}", user.getId());
+                    throw new UnauthorizedException("This email is already linked to a different Google account.");
+                }
+                // Link Google Identity to existing verified user, preserving existing roles
+                log.info("Linking Google subject to existing user ID: {}", user.getId());
                 user.setGoogleSubject(payload.subject());
                 if (payload.pictureUrl() != null && (user.getAvatarUrl() == null || user.getAvatarUrl().isBlank())) {
                     user.setAvatarUrl(payload.pictureUrl());
                 }
-                if (payload.emailVerified()) {
-                    user.setEmailVerified(true);
-                }
+                user.setEmailVerified(true);
                 user.setUpdatedAt(Instant.now());
+                requiresSyncSave = true;
             } else {
-                // 3. Register new Google user with secure random password hash
+                // 3. Register new Google user with secure random password hash and ROLE_USER only
                 log.info("Creating new Google user for email: {}", normalizedEmail);
                 Set<Role> defaultRoles = new HashSet<>();
                 defaultRoles.add(Role.ROLE_USER);
-                if (normalizedEmail.startsWith("admin")) {
-                    defaultRoles.add(Role.ROLE_ADMIN);
-                }
 
                 String randomPasswordHash = passwordEncoder.encode(java.util.UUID.randomUUID().toString());
 
@@ -118,34 +125,21 @@ public class AuthServiceImpl implements AuthService {
                         .roles(defaultRoles)
                         .accountStatus(AccountStatus.ACTIVE)
                         .active(true)
-                        .emailVerified(payload.emailVerified())
+                        .emailVerified(true)
                         .preferences(new UserPreferences())
                         .createdAt(Instant.now())
                         .updatedAt(Instant.now())
                         .build();
+                requiresSyncSave = true;
             }
-        }
-
-        // Account status security checks
-        if (user.getAccountStatus() == AccountStatus.DELETED) {
-            log.warn("Google login rejected: Deleted account ID: {}", user.getId());
-            throw new ForbiddenException("This account has been deleted. Please register for a new account.");
-        }
-
-        if (user.getAccountStatus() == AccountStatus.SUSPENDED) {
-            log.warn("Google login rejected: Suspended account ID: {}", user.getId());
-            throw new ForbiddenException("Account has been suspended. Please contact support.");
-        }
-
-        if (user.getAccountStatus() == AccountStatus.INACTIVE || !user.isActive()) {
-            log.warn("Google login rejected: Inactive account ID: {}", user.getId());
-            throw new ForbiddenException("Account is inactive. Please contact support.");
+        } else {
+            validateAccountStatus(user, "Google login");
         }
 
         boolean rememberMe = request.isRememberMe();
         user.setLastLoginAt(Instant.now());
         User savedUser;
-        if (user.getId() == null) {
+        if (requiresSyncSave || user.getId() == null) {
             savedUser = userRepository.save(user);
         } else {
             savedUser = user;
@@ -159,25 +153,9 @@ public class AuthServiceImpl implements AuthService {
             });
         }
 
-        List<String> roles = savedUser.getRoles() != null
-                ? savedUser.getRoles().stream().map(Role::name).collect(Collectors.toList())
-                : List.of("ROLE_USER");
-
-        String accessToken = jwtTokenProvider.generateTokenFromUserIdAndEmail(
-                savedUser.getId(),
-                savedUser.getEmail(),
-                roles,
-                rememberMe
-        );
-
         log.info("Google user authenticated successfully with ID: {} (rememberMe: {})", savedUser.getId(), rememberMe);
 
-        return AuthResponse.builder()
-                .accessToken(accessToken)
-                .tokenType("Bearer")
-                .expiresIn(jwtTokenProvider.getJwtExpirationMs(rememberMe))
-                .user(AuthMapper.toUserSummaryDto(savedUser))
-                .build();
+        return buildAuthResponse(savedUser, rememberMe);
     }
 
     @Override
@@ -198,9 +176,6 @@ public class AuthServiceImpl implements AuthService {
 
         Set<Role> defaultRoles = new HashSet<>();
         defaultRoles.add(Role.ROLE_USER);
-        if (normalizedEmail.startsWith("admin")) {
-            defaultRoles.add(Role.ROLE_ADMIN);
-        }
 
         String phoneNumber = request.getPhoneNumber() != null ? request.getPhoneNumber() : request.getPhone();
 
@@ -243,20 +218,7 @@ public class AuthServiceImpl implements AuthService {
             throw new UnauthorizedException("Invalid email or password");
         }
 
-        if (user.getAccountStatus() == AccountStatus.DELETED) {
-            log.warn("Login rejected: Deleted account ID: {}", user.getId());
-            throw new ForbiddenException("This account has been deleted. Please register for a new account.");
-        }
-
-        if (user.getAccountStatus() == AccountStatus.SUSPENDED) {
-            log.warn("Login rejected: Suspended account ID: {}", user.getId());
-            throw new ForbiddenException("Account has been suspended. Please contact support.");
-        }
-
-        if (user.getAccountStatus() == AccountStatus.INACTIVE || !user.isActive()) {
-            log.warn("Login rejected: Inactive account ID: {}", user.getId());
-            throw new ForbiddenException("Account is inactive. Please contact support.");
-        }
+        validateAccountStatus(user, "Login");
 
         boolean rememberMe = request.isRememberMe();
 
@@ -270,6 +232,28 @@ public class AuthServiceImpl implements AuthService {
             }
         });
 
+        log.info("User logged in successfully with ID: {} (rememberMe: {})", user.getId(), rememberMe);
+
+        return buildAuthResponse(user, rememberMe);
+    }
+
+    @Override
+    public AuthResponse refreshToken(String refreshToken) {
+        if (refreshToken == null || refreshToken.isBlank() || !jwtTokenProvider.isRefreshToken(refreshToken)) {
+            throw new UnauthorizedException("Invalid or expired refresh token");
+        }
+
+        String userId = jwtTokenProvider.getUserIdFromToken(refreshToken);
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new UnauthorizedException("User account no longer exists"));
+
+        validateAccountStatus(user, "Token refresh");
+        boolean rememberMe = jwtTokenProvider.isRememberMeToken(refreshToken);
+        log.info("JWT tokens refreshed for user ID: {} (rememberMe: {})", user.getId(), rememberMe);
+        return buildAuthResponse(user, rememberMe);
+    }
+
+    private AuthResponse buildAuthResponse(User user, boolean rememberMe) {
         List<String> roles = user.getRoles() != null
                 ? user.getRoles().stream().map(Role::name).collect(Collectors.toList())
                 : List.of("ROLE_USER");
@@ -280,11 +264,16 @@ public class AuthServiceImpl implements AuthService {
                 roles,
                 rememberMe
         );
-
-        log.info("User logged in successfully with ID: {} (rememberMe: {})", user.getId(), rememberMe);
+        String refreshToken = jwtTokenProvider.generateRefreshToken(
+                user.getId(),
+                user.getEmail(),
+                roles,
+                rememberMe
+        );
 
         return AuthResponse.builder()
                 .accessToken(accessToken)
+                .refreshToken(refreshToken)
                 .tokenType("Bearer")
                 .expiresIn(jwtTokenProvider.getJwtExpirationMs(rememberMe))
                 .user(AuthMapper.toUserSummaryDto(user))
@@ -402,6 +391,21 @@ public class AuthServiceImpl implements AuthService {
         userRepository.save(user);
         log.warn("User account permanently deactivated and deleted for user ID: {} (Reason: {})",
                 userId, request != null ? request.getReason() : "User Requested Deletion");
+    }
+
+    private void validateAccountStatus(User user, String context) {
+        if (user.getAccountStatus() == AccountStatus.DELETED) {
+            log.warn("{} rejected: Deleted account ID: {}", context, user.getId());
+            throw new ForbiddenException("This account has been deleted. Please register for a new account.");
+        }
+        if (user.getAccountStatus() == AccountStatus.SUSPENDED) {
+            log.warn("{} rejected: Suspended account ID: {}", context, user.getId());
+            throw new ForbiddenException("Account has been suspended. Please contact support.");
+        }
+        if (user.getAccountStatus() == AccountStatus.INACTIVE || !user.isActive()) {
+            log.warn("{} rejected: Inactive account ID: {}", context, user.getId());
+            throw new ForbiddenException("Account is inactive. Please contact support.");
+        }
     }
 
     private String normalizeEmail(String email) {

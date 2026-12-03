@@ -1,6 +1,11 @@
 package com.smarttravel.modules.review;
 
 import com.smarttravel.common.exception.ConflictException;
+import com.smarttravel.modules.booking.model.Booking;
+import com.smarttravel.modules.booking.model.BookingStatus;
+import com.smarttravel.modules.booking.repository.BookingRepository;
+import com.smarttravel.modules.hotel.model.HotelBooking;
+import com.smarttravel.modules.hotel.repository.HotelBookingRepository;
 import com.smarttravel.modules.review.dto.ReviewStatsDto;
 import com.smarttravel.modules.review.model.Review;
 import com.smarttravel.modules.review.model.ReviewStatus;
@@ -37,12 +42,25 @@ class ReviewServiceTest {
     @Mock
     private MongoTemplate mongoTemplate;
 
+    @Mock
+    private BookingRepository bookingRepository;
+
+    @Mock
+    private HotelBookingRepository hotelBookingRepository;
+
     @InjectMocks
     private ReviewServiceImpl reviewService;
 
     @Test
     @DisplayName("createReview persists new verified review when valid")
     void testCreateReview_Success() {
+        HotelBooking ownedHotelBooking = HotelBooking.builder()
+                .id("booking-123")
+                .userId("user-1")
+                .hotelId("hotel-01")
+                .status(BookingStatus.CONFIRMED)
+                .build();
+        when(hotelBookingRepository.findById("booking-123")).thenReturn(Optional.of(ownedHotelBooking));
         when(reviewRepository.findByUserIdAndTargetId("user-1", "hotel-01")).thenReturn(Optional.empty());
         when(reviewRepository.save(any(Review.class))).thenAnswer(inv -> {
             Review r = inv.getArgument(0);
@@ -194,5 +212,55 @@ class ReviewServiceTest {
         assertThat(stats.averageRating()).isEqualTo(4.7);
         assertThat(stats.count5Stars()).isEqualTo(2);
         assertThat(stats.count4Stars()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("createReview strips verifiedPurchase when bookingId belongs to another user")
+    void testCreateReview_SpoofedBookingIdNotVerified() {
+        HotelBooking otherUserBooking = HotelBooking.builder()
+                .id("booking-other")
+                .userId("user-other")
+                .hotelId("hotel-01")
+                .status(BookingStatus.CONFIRMED)
+                .build();
+        when(reviewRepository.findByUserIdAndTargetId("user-1", "hotel-01")).thenReturn(Optional.empty());
+        when(hotelBookingRepository.findById("booking-other")).thenReturn(Optional.of(otherUserBooking));
+        when(reviewRepository.save(any(Review.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Review result = reviewService.createReview(
+                "user-1", "Aarav Sharma", ReviewTargetType.HOTEL,
+                "hotel-01", "The Grand Palace", 5.0,
+                5.0, 5.0, 5.0,
+                "Spoof test", "Detailed review content for testing purchase badge verification.",
+                "booking-other"
+        );
+
+        assertThat(result.isVerifiedPurchase()).isFalse();
+        assertThat(result.getBookingId()).isNull();
+    }
+
+    @Test
+    @DisplayName("createReview strips verifiedPurchase when flight booking is CANCELLED")
+    void testCreateReview_CancelledFlightBookingNotVerified() {
+        Booking cancelledBooking = new Booking();
+        cancelledBooking.setId("fl-bk-1");
+        cancelledBooking.setUserId("user-1");
+        cancelledBooking.setFlightId("flight-01");
+        cancelledBooking.setStatus(BookingStatus.CANCELLED);
+
+        when(reviewRepository.findByUserIdAndTargetId("user-1", "flight-01")).thenReturn(Optional.empty());
+        when(bookingRepository.findByIdAndUserId("fl-bk-1", "user-1")).thenReturn(Optional.of(cancelledBooking));
+        when(reviewRepository.save(any(Review.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Review result = reviewService.createReview(
+                "user-1", "Aarav Sharma", ReviewTargetType.FLIGHT,
+                "flight-01", "SmartJet 101", 4.0,
+                4.0, 4.0, 4.0,
+                "Cancelled trip", "Cancelled flight should not earn verified purchase badge.",
+                "fl-bk-1"
+        );
+
+        assertThat(result.isVerifiedPurchase()).isFalse();
+        assertThat(result.getBookingId()).isNull();
     }
 }
