@@ -227,7 +227,25 @@ export interface RefundEligibilityResponse {
 export interface HealthResponse {
   status: 'UP' | 'DOWN' | 'DEGRADED';
   service: string;
-  environment: string;
+  environment?: string;
   database: 'CONNECTED' | 'DISCONNECTED' | 'UNKNOWN';
+  latencyMs?: number;
+  timestamp: string;
+}
+
+export interface DatabaseHealthDetails {
+  status: 'HEALTHY' | 'DEGRADED';
+  databaseName?: string;
+  mongoVersion?: string;
+  roundTripLatencyMs: number;
+  collectionsCount?: number;
+  totalDocuments?: number;
+  dataSizeBytes?: number;
+  storageSizeBytes?: number;
+  indexesCount?: number;
+  indexSizeBytes?: number;
+  replicaSet?: string;
+  primaryServer?: string;
+  collectionDocumentCounts?: Record<string, number>;
   timestamp: string;
 }

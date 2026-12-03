@@ -103,8 +103,16 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // Global CORS Preflight Handling (OPTIONS requests must NEVER require authentication)
                         .requestMatchers(org.springframework.http.HttpMethod.OPTIONS, "/**").permitAll()
-                        // Public Health & Actuator Probes
-                        .requestMatchers("/api/health", "/api/v1/health", "/v1/health", "/health", "/api/health/**", "/api/v1/health/**", "/v1/health/**", "/health/**", "/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
+                        // Public Minimal Health & Liveness Probes (detailed /db diagnostics require ADMIN)
+                        .requestMatchers(
+                                "/api/health", "/api/v1/health", "/v1/health", "/health",
+                                "/api/health/ping", "/api/v1/health/ping", "/v1/health/ping", "/health/ping",
+                                "/api/health/live", "/api/v1/health/live", "/v1/health/live", "/health/live",
+                                "/actuator/health", "/actuator/health/**", "/actuator/info"
+                        ).permitAll()
+                        .requestMatchers(
+                                "/api/health/db", "/api/v1/health/db", "/v1/health/db", "/health/db"
+                        ).hasRole("ADMIN")
                         // Public Swagger / OpenAPI documentation
                         .requestMatchers(
                                 "/v3/api-docs/**",

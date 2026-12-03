@@ -129,6 +129,11 @@ public class MongoIndexConfig {
             ensureIndexSafely("reviews", new Index().on("userId", Sort.Direction.ASC)
                     .on("createdAt", Sort.Direction.DESC)
                     .named("idx_review_user_date"));
+            ensureCompoundUniqueIndexSafely("reviews",
+                    new Index().on("userId", Sort.Direction.ASC)
+                            .on("targetId", Sort.Direction.ASC)
+                            .unique()
+                            .named("idx_review_user_target_unique"));
 
             // 7. Price Freezes collection compound indexes
             ensureIndexSafely("price_freezes", new Index().on("userId", Sort.Direction.ASC)
@@ -200,6 +205,7 @@ public class MongoIndexConfig {
                     .named("idx_pricing_rule_enabled_prio"));
 
             // 13. Hotel Bookings collection compound indexes
+            dropObsoleteSingleFieldIndexIfPresent("hotel_bookings", "confirmationNumber");
             ensureIndexSafely("hotel_bookings", new Index().on("userId", Sort.Direction.ASC)
                     .on("createdAt", Sort.Direction.DESC)
                     .named("idx_hotel_booking_user_date"));
@@ -210,10 +216,20 @@ public class MongoIndexConfig {
             ensureIndexSafely("hotel_bookings", new Index().on("hotelId", Sort.Direction.ASC)
                     .on("createdAt", Sort.Direction.DESC)
                     .named("idx_hotel_booking_hotel_date"));
-            ensureUniqueIndexSafely("hotel_bookings", "confirmationNumber", "idx_hotel_booking_conf_unique");
+            ensureIndexSafely("hotel_bookings", new Index().on("hotelId", Sort.Direction.ASC)
+                    .on("status", Sort.Direction.ASC)
+                    .named("idx_hotel_booking_hotel_status"));
+            ensureIndexSafely("hotel_bookings", new Index().on("status", Sort.Direction.ASC)
+                    .on("expiresAt", Sort.Direction.ASC)
+                    .named("idx_hotel_booking_status_expires"));
             ensureUniqueIndexSafely("hotel_bookings", "bookingReference", "idx_hotel_booking_reference_unique");
 
             // 14. Tracked Flights collection compound indexes
+            ensureCompoundUniqueIndexSafely("tracked_flights",
+                    new Index().on("userId", Sort.Direction.ASC)
+                            .on("flightId", Sort.Direction.ASC)
+                            .unique()
+                            .named("idx_tracked_user_flight_unique"));
             ensureIndexSafely("tracked_flights", new Index().on("userId", Sort.Direction.ASC)
                     .on("active", Sort.Direction.ASC)
                     .named("idx_tracked_flights_user_active"));
@@ -221,8 +237,11 @@ public class MongoIndexConfig {
                     .on("active", Sort.Direction.ASC)
                     .named("idx_tracked_flights_flight_active"));
 
-            // 15. Users collection unique email index
+            // 15. Users collection unique & identity lookup indexes
             ensureUniqueIndexSafely("users", "email", "idx_user_email_unique");
+            ensureUniqueIndexSafely("users", "normalizedEmail", "idx_user_normalized_email_unique");
+            ensureIndexSafely("users", new Index().on("googleSubject", Sort.Direction.ASC)
+                    .named("idx_user_google_subject"));
 
             // 16. Check-ins collection indexes (Critical: previously had zero indexes except _id)
             ensureUniqueIndexSafely("check_ins", "bookingId", "idx_checkin_booking_id");
@@ -230,6 +249,9 @@ public class MongoIndexConfig {
             ensureIndexSafely("check_ins", new Index().on("userId", Sort.Direction.ASC)
                     .on("createdAt", Sort.Direction.DESC)
                     .named("idx_checkin_user_date"));
+            ensureIndexSafely("check_ins", new Index().on("userId", Sort.Direction.ASC)
+                    .on("checkedInAt", Sort.Direction.DESC)
+                    .named("idx_checkin_user_checkedin"));
 
             // 17. Seats collection indexes (39,600+ documents - prevents in-memory sort on seatmap render)
             ensureIndexSafely("seats", new Index().on("flightId", Sort.Direction.ASC)
@@ -281,11 +303,31 @@ public class MongoIndexConfig {
                     .on("issuedAt", Sort.Direction.DESC)
                     .named("idx_bp_user_issued"));
 
-            // 12. Users collection authentication & identity lookup indexes
-            ensureUniqueIndexSafely("users", "email", "idx_user_email_unique");
-            ensureUniqueIndexSafely("users", "normalizedEmail", "idx_user_normalized_email_unique");
-            ensureIndexSafely("users", new Index().on("googleSubject", Sort.Direction.ASC)
-                    .named("idx_user_google_subject"));
+            // 21. Flight Status Histories collection compound index
+            ensureIndexSafely("flight_status_histories", new Index().on("flightId", Sort.Direction.ASC)
+                    .on("changedAt", Sort.Direction.DESC)
+                    .named("idx_flight_status_hist_time"));
+
+            // 22. Payment Webhook Events collection indexes
+            ensureIndexSafely("payment_webhook_events", new Index().on("eventId", Sort.Direction.ASC)
+                    .sparse()
+                    .named("idx_webhook_event_id"));
+            ensureIndexSafely("payment_webhook_events", new Index().on("razorpayOrderId", Sort.Direction.ASC)
+                    .on("eventType", Sort.Direction.ASC)
+                    .named("idx_webhook_order_event"));
+            ensureIndexSafely("payment_webhook_events", new Index().on("processingStatus", Sort.Direction.ASC)
+                    .on("receivedAt", Sort.Direction.DESC)
+                    .named("idx_webhook_status_received"));
+
+            // 23. Push Subscriptions collection indexes
+            ensureCompoundUniqueIndexSafely("push_subscriptions",
+                    new Index().on("userId", Sort.Direction.ASC)
+                            .on("endpoint", Sort.Direction.ASC)
+                            .unique()
+                            .named("idx_push_user_endpoint_unique"));
+            ensureIndexSafely("push_subscriptions", new Index().on("userId", Sort.Direction.ASC)
+                    .on("active", Sort.Direction.ASC)
+                    .named("idx_push_user_active"));
 
             log.info("All MongoDB performance indexes successfully verified and initialized.");
         } catch (Exception ex) {
@@ -323,6 +365,53 @@ public class MongoIndexConfig {
             } else {
                 log.warn("MongoDB index initialization warning on '{}': {}", collectionName, ex.getMessage());
             }
+        }
+    }
+
+    public void ensureCompoundUniqueIndexSafely(String collectionName, Index index) {
+        if (!mongoTemplate.collectionExists(collectionName)) {
+            mongoTemplate.createCollection(collectionName);
+        }
+        try {
+            List<IndexInfo> existing = mongoTemplate.indexOps(collectionName).getIndexInfo();
+            org.bson.Document targetKeys = index.getIndexKeys();
+            for (IndexInfo info : existing) {
+                org.bson.Document existingKeys = new org.bson.Document();
+                for (var field : info.getIndexFields()) {
+                    existingKeys.put(field.getKey(), Sort.Direction.DESC.equals(field.getDirection()) ? -1 : 1);
+                }
+                if (existingKeys.equals(targetKeys) && info.isUnique()) {
+                    log.debug("Unique index with matching keys {} already exists as '{}' on '{}' — skipping creation.",
+                            targetKeys.toJson(), info.getName(), collectionName);
+                    return;
+                }
+            }
+            mongoTemplate.indexOps(collectionName).ensureIndex(index);
+        } catch (Exception ex) {
+            if (ex.getMessage() != null && ex.getMessage().contains("IndexOptionsConflict")) {
+                log.debug("Compound unique index conflict on '{}' (skipping): {}", collectionName, ex.getMessage());
+            } else {
+                log.warn("MongoDB compound unique index initialization warning on '{}': {}", collectionName, ex.getMessage());
+            }
+        }
+    }
+
+    public void dropObsoleteSingleFieldIndexIfPresent(String collectionName, String fieldName) {
+        if (!mongoTemplate.collectionExists(collectionName)) {
+            return;
+        }
+        try {
+            List<IndexInfo> existing = mongoTemplate.indexOps(collectionName).getIndexInfo();
+            for (IndexInfo info : existing) {
+                if (info.getIndexFields().size() == 1
+                        && fieldName.equals(info.getIndexFields().get(0).getKey())) {
+                    log.warn("Dropping obsolete single-field index '{}' on '{}.{}'",
+                            info.getName(), collectionName, fieldName);
+                    mongoTemplate.indexOps(collectionName).dropIndex(info.getName());
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Could not drop obsolete index on '{}.{}': {}", collectionName, fieldName, ex.getMessage());
         }
     }
 

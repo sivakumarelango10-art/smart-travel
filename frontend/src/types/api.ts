@@ -26,8 +26,9 @@ export interface ErrorResponse {
 export interface HealthData {
   status: 'UP' | 'DOWN' | 'DEGRADED';
   service: string;
-  environment: string;
+  environment?: string;
   database: 'CONNECTED' | 'DISCONNECTED' | 'UNKNOWN';
+  latencyMs?: number;
   timestamp: string;
 }
 

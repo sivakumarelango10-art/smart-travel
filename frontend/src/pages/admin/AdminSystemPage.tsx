@@ -1,10 +1,11 @@
-﻿import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Activity, RefreshCw, CheckCircle, AlertTriangle, Database, Server, Clock } from 'lucide-react';
 import { healthService } from '../../services/healthService';
-import { HealthResponse } from '../../types/admin';
+import { HealthResponse, DatabaseHealthDetails } from '../../types/admin';
 
 export const AdminSystemPage: React.FC = () => {
   const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [dbDetails, setDbDetails] = useState<DatabaseHealthDetails | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastChecked, setLastChecked] = useState<Date | null>(null);
@@ -12,8 +13,20 @@ export const AdminSystemPage: React.FC = () => {
   const fetchHealth = async () => {
     setLoading(true); setError(null);
     try {
-      const res = await healthService.getHealth();
-      setHealth(res.data);
+      const [res, dbRes] = await Promise.allSettled([
+        healthService.getHealth(),
+        healthService.getDatabaseHealth(),
+      ]);
+      if (res.status === 'fulfilled') {
+        setHealth(res.value.data);
+      } else {
+        throw res.reason;
+      }
+      if (dbRes.status === 'fulfilled' && dbRes.value?.data) {
+        setDbDetails(dbRes.value.data);
+      } else {
+        setDbDetails(null);
+      }
       setLastChecked(new Date());
     } catch (e: unknown) {
       const err = e as { message?: string };
@@ -86,7 +99,7 @@ export const AdminSystemPage: React.FC = () => {
             <p className={`text-base font-bold ${isHealthy ? 'text-emerald-400' : 'text-rose-400'}`}>
               {isHealthy ? 'All systems operational' : 'System issue detected'}
             </p>
-            <p className="text-sm text-slate-400">{health.service} · {health.environment} environment</p>
+            <p className="text-sm text-slate-400">{health.service} · {health.environment ?? 'prod'} environment</p>
           </div>
         </div>
       )}
@@ -123,10 +136,10 @@ export const AdminSystemPage: React.FC = () => {
           />
           <InfoCard
             label="Environment"
-            value={health.environment}
+            value={health.environment ?? 'prod'}
             icon={<Activity className="w-5 h-5 text-sky-400" />}
             ok={true}
-            detail="Active deployment profile"
+            detail={health.latencyMs != null ? `Active profile (${health.latencyMs}ms ping)` : 'Active deployment profile'}
           />
           <InfoCard
             label="Server Time"
@@ -137,6 +150,40 @@ export const AdminSystemPage: React.FC = () => {
           />
         </div>
       ) : null}
+
+      {dbDetails && (
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6">
+          <h2 className="text-sm font-semibold text-slate-400 uppercase tracking-wide mb-4">Authorized Database Telemetry</h2>
+          <dl className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs">
+            <div>
+              <dt className="text-slate-500">MongoDB Engine</dt>
+              <dd className="text-slate-200 font-semibold mt-0.5">{dbDetails.mongoVersion ?? 'unknown'}</dd>
+            </div>
+            <div>
+              <dt className="text-slate-500">Collections</dt>
+              <dd className="text-slate-200 font-semibold mt-0.5">{dbDetails.collectionsCount ?? 0}</dd>
+            </div>
+            <div>
+              <dt className="text-slate-500">Documents</dt>
+              <dd className="text-slate-200 font-semibold mt-0.5">{(dbDetails.totalDocuments ?? 0).toLocaleString()}</dd>
+            </div>
+            <div>
+              <dt className="text-slate-500">Indexes</dt>
+              <dd className="text-slate-200 font-semibold mt-0.5">{dbDetails.indexesCount ?? 0}</dd>
+            </div>
+            <div>
+              <dt className="text-slate-500">Ping Latency</dt>
+              <dd className="text-emerald-400 font-semibold mt-0.5">{dbDetails.roundTripLatencyMs}ms</dd>
+            </div>
+            {dbDetails.replicaSet && (
+              <div>
+                <dt className="text-slate-500">Replica Set</dt>
+                <dd className="text-slate-200 font-semibold mt-0.5">{dbDetails.replicaSet}</dd>
+              </div>
+            )}
+          </dl>
+        </div>
+      )}
 
       {/* System Info */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6">

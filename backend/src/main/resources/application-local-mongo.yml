@@ -1,0 +1,7 @@
+# Dedicated Local MongoDB Development / Integration Profile (No External Atlas DNS Required)
+spring:
+  data:
+    mongodb:
+      uri: ${LOCAL_MONGODB_URI:mongodb://localhost:27017/smarttravel_local?serverSelectionTimeoutMS=5000}
+      database: ${LOCAL_MONGODB_DATABASE:smarttravel_local}
+      auto-index-creation: false

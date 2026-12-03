@@ -5,23 +5,27 @@ import com.smarttravel.modules.health.controller.HealthController;
 import com.smarttravel.modules.health.dto.DatabaseHealthDetails;
 import com.smarttravel.modules.health.dto.HealthResponse;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 @ActiveProfiles("dev")
+@Tag("live-db")
 public class HealthControllerTelemetryTest {
 
     @Autowired
     private HealthController healthController;
 
     @Test
-    @DisplayName("Verify HealthController Root and /db Telemetry Endpoints")
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("Verify HealthController Root and Admin /db Telemetry Endpoints")
     void verifyHealthTelemetry() {
         // 1. Basic Health Endpoint
         ResponseEntity<ApiResponse<HealthResponse>> healthEntity = healthController.getHealth();

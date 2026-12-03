@@ -170,7 +170,7 @@ class AuthServiceTest {
         when(jwtTokenProvider.getJwtExpirationMs(false)).thenReturn(86400000L);
         when(jwtTokenProvider.generateTokenFromUserIdAndEmail(eq("user-123"), eq("alice@smarttravel.com"), any(), eq(false)))
                 .thenReturn("mocked.jwt.token");
-        when(userRepository.save(any(User.class))).thenReturn(sampleUser);
+        org.mockito.Mockito.lenient().when(userRepository.save(any(User.class))).thenReturn(sampleUser);
 
         AuthResponse response = authService.login(request);
 
@@ -200,7 +200,7 @@ class AuthServiceTest {
         when(jwtTokenProvider.getJwtExpirationMs(true)).thenReturn(2592000000L);
         when(jwtTokenProvider.generateTokenFromUserIdAndEmail(eq("user-123"), eq("alice@smarttravel.com"), any(), eq(true)))
                 .thenReturn("mocked.extended.jwt.token");
-        when(userRepository.save(any(User.class))).thenReturn(sampleUser);
+        org.mockito.Mockito.lenient().when(userRepository.save(any(User.class))).thenReturn(sampleUser);
 
         AuthResponse response = authService.login(request);
 
