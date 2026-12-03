@@ -48,6 +48,14 @@ smarttravel:
       key-secret: ${RAZORPAY_KEY_SECRET}
       webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
       currency: ${RAZORPAY_CURRENCY:INR}
+  ai:
+    mongodb:
+      enabled: ${MONGODB_AI_ENABLED:true}
+      api-key: ${MONGODB_AI_API_KEY:}
+      base-url: ${MONGODB_AI_BASE_URL:https://ai.mongodb.com}
+      embedding-model: ${MONGODB_AI_EMBEDDING_MODEL:voyage-3.5-lite}
+      rerank-model: ${MONGODB_AI_RERANK_MODEL:rerank-2.5-lite}
+      timeout-seconds: ${MONGODB_AI_TIMEOUT_SECONDS:8}
 
 # Production Actuator Exposure
 management:

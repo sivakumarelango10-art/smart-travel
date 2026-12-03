@@ -1,11 +1,14 @@
 package com.smarttravel.modules.hotel.controller;
 
 import com.smarttravel.common.response.ApiResponse;
+import com.smarttravel.modules.hotel.dto.SemanticHotelSearchResponse;
 import com.smarttravel.modules.hotel.model.Hotel;
 import com.smarttravel.modules.hotel.model.RoomType;
 import com.smarttravel.modules.hotel.service.HotelService;
+import com.smarttravel.modules.hotel.service.SemanticHotelSearchService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -26,9 +29,37 @@ import java.util.List;
 public class HotelController {
 
     private final HotelService hotelService;
+    private final SemanticHotelSearchService semanticHotelSearchService;
 
     public HotelController(HotelService hotelService) {
+        this(hotelService, null);
+    }
+
+    @Autowired
+    public HotelController(HotelService hotelService,
+                           @Autowired(required = false) SemanticHotelSearchService semanticHotelSearchService) {
         this.hotelService = hotelService;
+        this.semanticHotelSearchService = semanticHotelSearchService;
+    }
+
+    @Operation(summary = "Semantic AI hotel search and reranking via MongoDB Atlas Voyage AI")
+    @GetMapping("/semantic-search")
+    public ResponseEntity<ApiResponse<SemanticHotelSearchResponse>> semanticSearchHotels(
+            @RequestParam String query,
+            @RequestParam(required = false) String city,
+            @RequestParam(required = false) String airportCode,
+            @RequestParam(required = false) Integer minStars,
+            @RequestParam(required = false) BigDecimal maxPrice,
+            @RequestParam(defaultValue = "false") boolean only360,
+            @RequestParam(defaultValue = "12") int limit) {
+        if (semanticHotelSearchService == null) {
+            return ResponseEntity.ok(ApiResponse.success("Semantic hotel search unavailable",
+                    new SemanticHotelSearchResponse(query, "UNAVAILABLE", false, null, null, 0, 0L, java.util.List.of())));
+        }
+        SemanticHotelSearchResponse response = semanticHotelSearchService.searchAndRerank(
+                query, city, airportCode, minStars, maxPrice, only360, limit
+        );
+        return ResponseEntity.ok(ApiResponse.success("Semantic hotel search completed", response));
     }
 
     @Operation(summary = "Search hotels by city, airport, stars, and/or price")

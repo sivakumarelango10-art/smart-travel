@@ -52,6 +52,22 @@ services:
       - key: RAZORPAY_ENABLED
         value: "true"
 
+      # MongoDB Atlas Voyage AI Semantic Search & Reranking
+      - key: MONGODB_AI_ENABLED
+        value: "true"
+
+      - key: MONGODB_AI_BASE_URL
+        value: https://ai.mongodb.com
+
+      - key: MONGODB_AI_EMBEDDING_MODEL
+        value: voyage-3.5-lite
+
+      - key: MONGODB_AI_RERANK_MODEL
+        value: rerank-2.5-lite
+
+      - key: MONGODB_AI_API_KEY
+        sync: false
+
       - key: RAZORPAY_KEY_ID
         sync: false
 

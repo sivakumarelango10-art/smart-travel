@@ -1,5 +1,12 @@
 import { apiClient } from './api';
-import { ApiResponse, Hotel, HotelSearchParams, RoomType } from '../types/api';
+import {
+  ApiResponse,
+  Hotel,
+  HotelSearchParams,
+  RoomType,
+  SemanticHotelSearchParams,
+  SemanticHotelSearchResponse,
+} from '../types/api';
 
 const hotelSearchCache = new Map<string, { timestamp: number; data: any }>();
 const hotelDetailCache = new Map<string, { timestamp: number; data: Hotel }>();
@@ -142,6 +149,34 @@ export const hotelService = {
     }
 
     return networkPromise;
+  },
+
+  /**
+   * Natural-language semantic search & Voyage AI reranking via MongoDB Atlas Model API.
+   */
+  async semanticSearchHotels(params: SemanticHotelSearchParams): Promise<SemanticHotelSearchResponse> {
+    const response = await apiClient.get<ApiResponse<SemanticHotelSearchResponse>>('/v1/hotels/semantic-search', {
+      params,
+    });
+    const payload = response.data?.data;
+    if (payload && Array.isArray(payload.results)) {
+      payload.results.forEach((item) => {
+        if (item?.hotel?.id) {
+          const hEntry = { timestamp: Date.now(), data: item.hotel };
+          hotelDetailCache.set(item.hotel.id.toLowerCase(), hEntry);
+          setStorage(`detail_${item.hotel.id.toLowerCase()}`, hEntry);
+        }
+      });
+      return payload;
+    }
+    return {
+      query: params.query,
+      mode: 'EMPTY',
+      aiPowered: false,
+      totalCandidates: 0,
+      latencyMs: 0,
+      results: [],
+    };
   },
 
   /**

@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Building2, Search, Star, MapPin, ArrowRight, Compass, Sparkles, Eye, Filter } from 'lucide-react';
-import { Hotel } from '../types/api';
+import { Building2, Search, Star, MapPin, ArrowRight, Compass, Sparkles, X } from 'lucide-react';
+import { Hotel, SemanticHotelMatch, SemanticHotelSearchResponse } from '../types/api';
 import { hotelService } from '../services/hotelService';
 import { HotelCardSkeleton } from '../components/HotelCardSkeleton';
 import { ImageWithFallback } from '../components/ImageWithFallback';
@@ -37,6 +37,12 @@ export const HotelSearchPage: React.FC = () => {
 
   // Active 360 Panorama Modal
   const [active360, setActive360] = useState<{ url: string; title: string; subtitle?: string; category?: string } | null>(null);
+
+  // MongoDB Atlas Voyage AI Semantic Search & Rerank State
+  const [semanticQuery, setSemanticQuery] = useState('');
+  const [semanticLoading, setSemanticLoading] = useState(false);
+  const [semanticError, setSemanticError] = useState<string | null>(null);
+  const [semanticResult, setSemanticResult] = useState<SemanticHotelSearchResponse | null>(null);
 
   useEffect(() => {
     let isCurrent = true;
@@ -96,10 +102,44 @@ export const HotelSearchPage: React.FC = () => {
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setPage(0);
+    setSemanticResult(null);
+    setSemanticError(null);
     const params: Record<string, string> = {};
     if (city.trim()) params.city = city.trim();
     if (minStars) params.minStars = String(minStars);
     setSearchParams(params);
+  };
+
+  const runSemanticSearch = async (rawQuery?: string) => {
+    const q = (rawQuery ?? semanticQuery).trim();
+    if (!q) return;
+    if (rawQuery !== undefined) {
+      setSemanticQuery(q);
+    }
+    setSemanticLoading(true);
+    setSemanticError(null);
+    try {
+      const res = await hotelService.semanticSearchHotels({
+        query: q,
+        city: city.trim() || undefined,
+        minStars,
+        only360,
+        limit: 12,
+      });
+      setSemanticResult(res);
+    } catch (err) {
+      console.error('Semantic hotel search failed', err);
+      setSemanticError('Could not complete AI hotel search right now. Showing standard catalog.');
+      setSemanticResult(null);
+    } finally {
+      setSemanticLoading(false);
+    }
+  };
+
+  const clearSemanticSearch = () => {
+    setSemanticQuery('');
+    setSemanticResult(null);
+    setSemanticError(null);
   };
 
   const cities = [
@@ -123,9 +163,28 @@ export const HotelSearchPage: React.FC = () => {
     'Tokyo',
   ];
 
-  const filteredHotels = only360
-    ? hotels.filter((h) => h.virtualTour?.enabled && h.virtualTour?.panoramaUrl)
+  const semanticMatchesByHotelId = new Map<string, SemanticHotelMatch>();
+  if (semanticResult) {
+    semanticResult.results.forEach((m) => {
+      if (m.hotel?.id) {
+        semanticMatchesByHotelId.set(m.hotel.id, m);
+      }
+    });
+  }
+
+  const displayedHotels = semanticResult
+    ? semanticResult.results.map((m) => m.hotel)
     : hotels;
+
+  const filteredHotels = only360
+    ? displayedHotels.filter((h) => h.virtualTour?.enabled && h.virtualTour?.panoramaUrl)
+    : displayedHotels;
+
+  const semanticPrompts = [
+    'Luxury stay near airport with spa & pool',
+    'Beachfront resort with breakfast included',
+    'Executive suite with free cancellation',
+  ];
 
   return (
     <div className="space-y-8 pb-16">
@@ -208,6 +267,7 @@ export const HotelSearchPage: React.FC = () => {
                 onClick={() => {
                   setCity(c === 'All Cities' ? '' : c);
                   setPage(0);
+                  setSemanticResult(null);
                 }}
                 className={`px-3 py-1 rounded-full text-xs font-bold shrink-0 transition ${
                   isSelected
@@ -220,22 +280,108 @@ export const HotelSearchPage: React.FC = () => {
             );
           })}
         </div>
+        {/* AI Semantic Search & Reranking Bar */}
+        <div className="pt-3 border-t border-white/10 space-y-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-400">
+              <Sparkles className="w-3.5 h-3.5" />
+              AI Semantic Discovery
+            </span>
+            <span className="text-[11px] text-slate-400">
+              Describe your ideal stay (amenities, mood, airport proximity, breakfast, refundable rooms)
+            </span>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <div className="relative flex-1 min-w-0">
+              <input
+                type="text"
+                placeholder="e.g. Quiet 5-star hotel near airport with infinity pool & breakfast"
+                value={semanticQuery}
+                onChange={(e) => setSemanticQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    runSemanticSearch();
+                  }
+                }}
+                className="w-full bg-[#181A22] border border-amber-400/25 rounded-xl px-4 py-2.5 pl-10 pr-9 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400 transition"
+              />
+              <Sparkles className="w-4 h-4 text-amber-400 absolute left-3.5 top-3 pointer-events-none" />
+              {(semanticQuery || semanticResult) && (
+                <button
+                  type="button"
+                  onClick={clearSemanticSearch}
+                  aria-label="Clear AI search"
+                  className="absolute right-2.5 top-2.5 p-0.5 text-slate-400 hover:text-white transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => runSemanticSearch()}
+              disabled={semanticLoading || !semanticQuery.trim()}
+              className="px-5 py-2.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-300 font-bold text-xs sm:text-sm transition disabled:opacity-40 flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+            >
+              <Sparkles className={`w-4 h-4 ${semanticLoading ? 'animate-spin' : ''}`} />
+              <span>{semanticLoading ? 'Ranking...' : 'AI Match'}</span>
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {semanticPrompts.map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                onClick={() => runSemanticSearch(prompt)}
+                className="text-[11px] px-2.5 py-1 rounded-full bg-[#181A22] hover:bg-[#1F222E] text-slate-300 hover:text-amber-300 border border-white/10 transition cursor-pointer"
+              >
+                {prompt}
+              </button>
+            ))}
+          </div>
+          {semanticError && (
+            <p className="text-xs text-rose-400">{semanticError}</p>
+          )}
+        </div>
       </section>
 
       {/* 2. RESULTS GRID */}
       <section className="space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-xl font-black text-white tracking-tight">
-              {city ? `Hotels in ${city}` : 'All Featured Hotels & Resorts'}
+              {semanticResult
+                ? `AI Matches for "${semanticResult.query}"`
+                : city
+                  ? `Hotels in ${city}`
+                  : 'All Featured Hotels & Resorts'}
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Showing {filteredHotels.length} of {totalCount} verified properties across 32 destinations
+              {semanticResult ? (
+                <>
+                  {semanticResult.aiPowered
+                    ? `Ranked via MongoDB Voyage AI (${semanticResult.rerankModel || 'rerank'})`
+                    : 'Ranked via Smart Keyword Relevance'}{' '}
+                  · {filteredHotels.length} top matches from {semanticResult.totalCandidates} stays ({semanticResult.latencyMs}ms)
+                </>
+              ) : (
+                <>Showing {filteredHotels.length} of {totalCount} verified properties across 32 destinations</>
+              )}
             </p>
           </div>
+          {semanticResult && (
+            <button
+              type="button"
+              onClick={clearSemanticSearch}
+              className="px-3 py-1.5 rounded-xl bg-[#14161F] hover:bg-[#1F222E] border border-white/10 text-xs font-bold text-slate-300 hover:text-white transition"
+            >
+              Back to All Hotels
+            </button>
+          )}
         </div>
 
-        {loading ? (
+        {(loading || semanticLoading) ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {[1, 2, 3, 4, 5, 6].map((i) => (
               <HotelCardSkeleton key={i} />
@@ -279,6 +425,9 @@ export const HotelSearchPage: React.FC = () => {
                 hIdx,
                 hotel.virtualTour?.panoramaUrl
               );
+
+              const semanticMatch = semanticMatchesByHotelId.get(hotel.id);
+              const matchPercent = semanticMatch ? Math.round(semanticMatch.relevanceScore * 100) : null;
 
               return (
                 <motion.div
@@ -344,9 +493,18 @@ export const HotelSearchPage: React.FC = () => {
                         </p>
                       </div>
 
-                      {/* Amenities Preview */}
+                      {/* Amenities Preview & AI Match Reasons */}
                       <div className="flex flex-wrap gap-1.5 pt-1">
-                        {hotel.amenities?.slice(0, 3).map((amenity) => (
+                        {matchPercent !== null && (
+                          <span className="text-[10px] font-black text-amber-300 bg-amber-400/15 px-2 py-0.5 rounded-md border border-amber-400/30 inline-flex items-center gap-1">
+                            <Sparkles className="w-2.5 h-2.5" />
+                            {matchPercent}% Match
+                          </span>
+                        )}
+                        {(semanticMatch && semanticMatch.matchReasons.length > 0
+                          ? semanticMatch.matchReasons.slice(0, 3)
+                          : hotel.amenities?.slice(0, 3) || []
+                        ).map((amenity) => (
                           <span
                             key={amenity}
                             className="text-[10px] font-semibold text-slate-300 bg-[#181A22] px-2 py-0.5 rounded-md border border-white/5"
@@ -383,7 +541,7 @@ export const HotelSearchPage: React.FC = () => {
         )}
 
         {/* Pagination */}
-        {totalPages > 1 && (
+        {!semanticResult && totalPages > 1 && (
           <div className="flex items-center justify-center gap-2 pt-6">
             <button
               type="button"

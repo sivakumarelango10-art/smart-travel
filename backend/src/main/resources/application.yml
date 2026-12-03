@@ -70,6 +70,14 @@ smarttravel:
     enabled: true
     opening-hours-before-departure: 48
     closing-minutes-before-departure: 60
+  ai:
+    mongodb:
+      enabled: ${MONGODB_AI_ENABLED:true}
+      api-key: ${MONGODB_AI_API_KEY:}
+      base-url: ${MONGODB_AI_BASE_URL:https://ai.mongodb.com}
+      embedding-model: ${MONGODB_AI_EMBEDDING_MODEL:voyage-3.5-lite}
+      rerank-model: ${MONGODB_AI_RERANK_MODEL:rerank-2.5-lite}
+      timeout-seconds: ${MONGODB_AI_TIMEOUT_SECONDS:8}
 
 # Keep-Alive Scheduler (prevents Render free-tier cold starts)
 keepalive:

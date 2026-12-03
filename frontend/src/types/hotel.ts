@@ -85,6 +85,33 @@ export interface HotelSearchParams {
   size?: number;
 }
 
+export interface SemanticHotelSearchParams {
+  query: string;
+  city?: string;
+  airportCode?: string;
+  minStars?: number;
+  maxPrice?: number;
+  only360?: boolean;
+  limit?: number;
+}
+
+export interface SemanticHotelMatch {
+  hotel: Hotel;
+  relevanceScore: number;
+  matchReasons: string[];
+}
+
+export interface SemanticHotelSearchResponse {
+  query: string;
+  mode: string;
+  aiPowered: boolean;
+  embeddingModel?: string;
+  rerankModel?: string;
+  totalCandidates: number;
+  latencyMs: number;
+  results: SemanticHotelMatch[];
+}
+
 export interface RoomAvailabilityEvent {
   hotelId: string;
   roomTypeId: string;
