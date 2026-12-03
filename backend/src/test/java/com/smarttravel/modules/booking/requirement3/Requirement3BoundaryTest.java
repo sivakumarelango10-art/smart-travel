@@ -49,6 +49,7 @@ class Requirement3BoundaryTest {
 
     private final CancellationRefundPolicy policy = new CancellationRefundPolicy();
     private static final long AMOUNT_PAISE = 1_000_000L; // ₹10,000 exactly
+    private static final Instant CANCELLED_AT = Instant.parse("2026-01-01T00:00:00Z");
 
     // =========================================================
     // 7-day boundary (168h threshold)
@@ -60,8 +61,8 @@ class Requirement3BoundaryTest {
         // 168h exactly: Duration.toHours() truncates, so 168h00m00s = 168h → >168 is false → NOT full
         // 168h + 1s = 168h (toHours truncates) → still 168h → 50%
         // 168h + 1h = 169h → >168 → 100%
-        Instant departure = Instant.now().plus(168, ChronoUnit.HOURS).plusSeconds(1);
-        Instant cancelledAt = Instant.now();
+        Instant departure = CANCELLED_AT.plus(168, ChronoUnit.HOURS).plusSeconds(1);
+        Instant cancelledAt = CANCELLED_AT;
 
         long paise = policy.calculateRefundAmountPaise(AMOUNT_PAISE, departure, cancelledAt);
         String label = policy.getRefundPercentageLabel(departure, cancelledAt);
