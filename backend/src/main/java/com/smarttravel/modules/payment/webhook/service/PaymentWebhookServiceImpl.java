@@ -151,6 +151,11 @@ public class PaymentWebhookServiceImpl implements PaymentWebhookService {
                 ? webhookEventRepository.findByEventId(eventId)
                 : Optional.empty();
         if (existingEvent.isPresent()
+                && existingEvent.get().getPayloadHash() != null
+                && !existingEvent.get().getPayloadHash().equals(payloadHash)) {
+            throw new BadRequestException("Razorpay event ID was already received with a different payload");
+        }
+        if (existingEvent.isPresent()
                 && existingEvent.get().getProcessingStatus() == WebhookProcessingStatus.PROCESSED) {
             log.info("Webhook Event ID: {} already successfully processed. Returning existing record.", eventId);
             return existingEvent.get();
