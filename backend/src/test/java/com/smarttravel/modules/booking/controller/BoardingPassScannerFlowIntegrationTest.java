@@ -5,6 +5,12 @@ import com.smarttravel.modules.booking.model.Booking;
 import com.smarttravel.modules.booking.model.BookingStatus;
 import com.smarttravel.modules.booking.repository.BoardingPassRepository;
 import com.smarttravel.modules.booking.repository.BookingRepository;
+import com.smarttravel.modules.payment.model.Payment;
+import com.smarttravel.modules.payment.model.PaymentStatus;
+import com.smarttravel.modules.payment.repository.PaymentRepository;
+import com.smarttravel.modules.ticket.model.Ticket;
+import com.smarttravel.modules.ticket.model.TicketStatus;
+import com.smarttravel.modules.ticket.repository.TicketRepository;
 import com.smarttravel.modules.booking.service.BoardingPassPdfService;
 import com.smarttravel.modules.booking.service.BoardingPassPdfServiceImpl;
 import com.smarttravel.modules.flight.model.AirportInfo;
@@ -18,6 +24,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -42,6 +49,12 @@ class BoardingPassScannerFlowIntegrationTest {
 
     @Autowired
     private BookingRepository bookingRepository;
+
+    @Autowired
+    private TicketRepository ticketRepository;
+
+    @Autowired
+    private PaymentRepository paymentRepository;
 
     private final BoardingPassPdfService pdfService = new BoardingPassPdfServiceImpl();
 
@@ -68,6 +81,31 @@ class BoardingPassScannerFlowIntegrationTest {
                 .status(BookingStatus.CONFIRMED)
                 .build();
         bookingRepository.save(booking);
+
+        // A pass is only valid when its linked e-ticket is issued and payment is verified.
+        ticketRepository.save(Ticket.builder()
+                .id("tkt-scan-" + UUID.randomUUID())
+                .ticketNumber("ST-SCAN-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase())
+                .bookingId(testBookingId)
+                .bookingReference(testPnr)
+                .userId("user-gate-01")
+                .flightNumber("6E-2041")
+                .status(TicketStatus.ISSUED)
+                .issuedAt(Instant.now())
+                .build());
+
+        paymentRepository.save(Payment.builder()
+                .id("pay-scan-" + UUID.randomUUID())
+                .bookingId(testBookingId)
+                .bookingReference(testPnr)
+                .userId("user-gate-01")
+                .amount(new BigDecimal("1000.00"))
+                .amountPaise(100000L)
+                .currency("INR")
+                .paymentStatus(PaymentStatus.VERIFIED)
+                .verifiedAt(Instant.now())
+                .createdAt(Instant.now())
+                .build());
 
         // 2. Persist issued Boarding Pass
         BoardingPass boardingPass = BoardingPass.builder()
