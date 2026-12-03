@@ -1,3 +1,7 @@
+spring:
+  profiles:
+    active: test
+
 # Test-only configuration. This key must never be used by any deployed profile.
 app:
   jwt:
