@@ -8,11 +8,15 @@ import com.smarttravel.modules.payment.webhook.model.PaymentWebhookEvent;
 public interface PaymentWebhookService {
 
     /**
-     * Authenticates signature and processes incoming Razorpay webhook payload with full idempotency.
-     *
-     * @param rawPayloadBytes Raw HTTP request body bytes
-     * @param signatureHeader Value of the X-Razorpay-Signature HTTP header
-     * @return Processed PaymentWebhookEvent audit record
+     * Authenticates and processes a webhook using the provider-issued event ID
+     * header when present. The header is used for event-level deduplication.
      */
-    PaymentWebhookEvent handleWebhook(byte[] rawPayloadBytes, String signatureHeader);
+    PaymentWebhookEvent handleWebhook(byte[] rawPayloadBytes, String signatureHeader, String eventIdHeader);
+
+    /**
+     * Backward-compatible overload for callers without the provider event ID header.
+     */
+    default PaymentWebhookEvent handleWebhook(byte[] rawPayloadBytes, String signatureHeader) {
+        return handleWebhook(rawPayloadBytes, signatureHeader, null);
+    }
 }
