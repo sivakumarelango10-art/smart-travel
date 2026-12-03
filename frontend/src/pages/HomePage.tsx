@@ -5,7 +5,6 @@ import {
   Zap,
   RotateCcw,
   ArrowRight,
-  RefreshCw,
   Compass,
   ChevronLeft,
   ChevronRight,
@@ -19,8 +18,6 @@ import { FlightSearchWidget } from '../components/FlightSearchWidget';
 import { RecommendationsSection } from '../components/RecommendationsSection';
 import { OptimizedImage } from '../components/OptimizedImage';
 import { LiveAirspaceFeed } from '../components/LiveAirspaceFeed';
-import { healthService } from '../services/healthService';
-import { HealthData } from '../types/api';
 import { staggerContainerVariants, cardEntranceVariants } from '../lib/motion';
 
 const HERO_DESTINATIONS = [
@@ -126,9 +123,6 @@ export const HomePage: React.FC = () => {
   const navigate = useNavigate();
   const [currentHeroIdx, setCurrentHeroIdx] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
-  const [health, setHealth] = useState<HealthData | null>(null);
-  const [healthLoading, setHealthLoading] = useState<boolean>(true);
-
   // Auto carousel rotation
   useEffect(() => {
     if (isPaused) return;
@@ -137,22 +131,6 @@ export const HomePage: React.FC = () => {
     }, 6000);
     return () => clearInterval(interval);
   }, [isPaused]);
-
-  const fetchHealth = async () => {
-    setHealthLoading(true);
-    try {
-      const res = await healthService.getHealth();
-      setHealth(res.data);
-    } catch {
-      setHealth(null);
-    } finally {
-      setHealthLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchHealth();
-  }, []);
 
   const currentHero = HERO_DESTINATIONS[currentHeroIdx];
 
@@ -550,33 +528,6 @@ export const HomePage: React.FC = () => {
           </div>
         </motion.section>
 
-        {/* Live Platform Health & Status Badge */}
-        <section className="max-w-md mx-auto">
-          <div className="p-3.5 rounded-2xl bg-[#14161F] border border-white/10 shadow-lg flex items-center justify-between text-xs">
-            <div className="flex items-center gap-2.5">
-              <div
-                className={`w-2.5 h-2.5 rounded-full ${
-                  health?.status === 'UP' && health?.database === 'CONNECTED'
-                    ? 'bg-emerald-400 animate-pulse shadow-glow-emerald'
-                    : 'bg-amber-400'
-                }`}
-              ></div>
-              <span className="text-slate-300 font-medium">
-                API Status: <strong className="text-white">{health?.status || 'ONLINE'}</strong> • Database:{' '}
-                <strong className="text-amber-400">{health?.database || 'CONNECTED'}</strong>
-              </span>
-            </div>
-
-            <button
-              onClick={fetchHealth}
-              disabled={healthLoading}
-              className="text-slate-400 hover:text-white transition p-1"
-              title="Refresh system health"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${healthLoading ? 'animate-spin text-amber-400' : ''}`} />
-            </button>
-          </div>
-        </section>
       </div>
     </div>
   );

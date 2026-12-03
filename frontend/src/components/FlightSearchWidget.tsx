@@ -434,34 +434,23 @@ export const FlightSearchWidget: React.FC<FlightSearchWidgetProps> = ({
           {/* RETURN DATE (If Round Trip) */}
           {tripType === 'ROUND_TRIP' && (
             <div className="md:col-span-2 relative">
-              <div className="h-full p-3.5 rounded-xl bg-[#181A22] hover:bg-[#1F222E] border border-white/10 hover:border-amber-500/40 focus-within:border-amber-400 transition group cursor-pointer relative flex flex-col justify-between select-none">
-                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-400 mb-1">
-                  <span className="flex items-center gap-1.5 uppercase tracking-wider text-slate-400 group-hover:text-amber-400 transition">
-                    <Calendar className="w-3.5 h-3.5 text-amber-400" /> Return Date
-                  </span>
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-500 group-hover:text-amber-400 transition" />
-                </div>
-
-                <div>
-                  <div className="text-base font-bold text-white tracking-tight">
-                    {new Date(returnDate + 'T00:00:00').toLocaleDateString('en-US', {
-                      day: 'numeric',
-                      month: 'short',
-                      weekday: 'short',
-                    })}
-                  </div>
-                  <p className="text-[11px] text-slate-400 font-normal mt-0.5">
-                    {new Date(returnDate + 'T00:00:00').getFullYear()}
-                  </p>
-                </div>
-
+              <div className="h-full min-w-0 p-3.5 rounded-xl bg-[#181A22] hover:bg-[#1F222E] border border-white/10 hover:border-amber-500/40 focus-within:border-amber-400 transition flex flex-col justify-center">
+                <label
+                  htmlFor="flight-return-date"
+                  className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2"
+                >
+                  <Calendar className="w-3.5 h-3.5 text-amber-400" />
+                  Return Date
+                </label>
                 <input
+                  id="flight-return-date"
                   type="date"
                   value={returnDate}
                   min={addDaysToDate(departureDate, 1)}
                   onChange={(e) => setReturnDate(e.target.value)}
-                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer -webkit-appearance-none"
+                  className="block w-full min-w-0 max-w-full rounded-lg bg-[#12131A] border border-white/10 px-2 py-2 text-xs sm:text-sm font-bold text-white focus:outline-none focus:border-amber-400 [color-scheme:dark]"
                   aria-label="Return Date"
+                  required
                 />
               </div>
             </div>
