@@ -379,7 +379,7 @@ export const RecommendationsSection: React.FC<RecommendationsSectionProps> = ({
           </div>
 
           {showCategoryFilters && (
-            <div className="flex items-center p-1 bg-[#14161F] border border-white/10 rounded-xl shadow-lg">
+            <div className="flex flex-wrap items-center p-1 bg-[#14161F] border border-white/10 rounded-xl shadow-lg max-w-full">
               <button
                 type="button"
                 onClick={() => setFilter('ALL')}
