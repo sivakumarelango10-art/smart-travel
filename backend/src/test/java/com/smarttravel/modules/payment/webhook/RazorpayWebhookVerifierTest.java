@@ -4,6 +4,7 @@ import com.smarttravel.modules.payment.config.RazorpayProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.env.MockEnvironment;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -83,6 +84,47 @@ class RazorpayWebhookVerifierTest {
         byte[] payloadBytes = SAMPLE_PAYLOAD.getBytes(StandardCharsets.UTF_8);
 
         assertThat(verifier.verifyWebhookSignature(payloadBytes, "sig")).isFalse();
+    }
+
+    @Test
+    @DisplayName("Disabled gateway cannot accept simulated signatures outside explicit development profiles")
+    void simulatedSignatureIsRejectedOutsideDevelopmentProfiles() {
+        RazorpayProperties disabledProperties =
+                new RazorpayProperties(false, "", "", "", "INR");
+        MockEnvironment production = new MockEnvironment();
+        production.setActiveProfiles("prod");
+        RazorpayWebhookVerifier productionVerifier =
+                new RazorpayWebhookVerifier(disabledProperties, production);
+
+        assertThat(productionVerifier.verifyWebhookSignature(
+                SAMPLE_PAYLOAD.getBytes(StandardCharsets.UTF_8), "sim_test"
+        )).isFalse();
+    }
+
+    @Test
+    @DisplayName("Simulated signatures are accepted only in explicit non-production profiles")
+    void simulatedSignatureIsAcceptedInDevelopmentProfile() {
+        RazorpayProperties disabledProperties =
+                new RazorpayProperties(false, "", "", "", "INR");
+        MockEnvironment development = new MockEnvironment();
+        development.setActiveProfiles("dev");
+        RazorpayWebhookVerifier developmentVerifier =
+                new RazorpayWebhookVerifier(disabledProperties, development);
+
+        assertThat(developmentVerifier.verifyWebhookSignature(
+                SAMPLE_PAYLOAD.getBytes(StandardCharsets.UTF_8), "sim_test"
+        )).isTrue();
+    }
+
+    @Test
+    @DisplayName("Razorpay API key secret is never used as a webhook signing-key fallback")
+    void apiKeySecretIsNotUsedAsWebhookSecret() throws Exception {
+        properties.setWebhookSecret("");
+        properties.setKeySecret("api-key-secret-must-not-be-used");
+        byte[] payload = SAMPLE_PAYLOAD.getBytes(StandardCharsets.UTF_8);
+        String apiKeySignature = computeHmacSha256(payload, properties.getKeySecret());
+
+        assertThat(verifier.verifyWebhookSignature(payload, apiKeySignature)).isFalse();
     }
 
     @Test
