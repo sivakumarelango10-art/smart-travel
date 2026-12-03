@@ -2,8 +2,6 @@
 spring:
   application:
     name: smarttravel-backend
-  profiles:
-    active: dev
 
 server:
   port: ${PORT:${SERVER_PORT:8080}}
@@ -61,7 +59,7 @@ smarttravel:
   payment:
     razorpay:
       enabled: ${RAZORPAY_ENABLED:true}
-      allow-simulated: ${RAZORPAY_ALLOW_SIMULATED:true}
+      allow-simulated: ${RAZORPAY_ALLOW_SIMULATED:false}
       key-id: ${RAZORPAY_KEY_ID:}
       key-secret: ${RAZORPAY_KEY_SECRET:}
       webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
