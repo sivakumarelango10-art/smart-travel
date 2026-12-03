@@ -26,6 +26,7 @@ class RefundStateMachineTest {
         assertThat(stateMachine.isValidTransition(RefundStatus.PROCESSING, RefundStatus.COMPLETED)).isTrue();
         assertThat(stateMachine.isValidTransition(RefundStatus.PROCESSING, RefundStatus.FAILED)).isTrue();
         assertThat(stateMachine.isValidTransition(RefundStatus.PROCESSING, RefundStatus.REVERSED)).isTrue();
+        assertThat(stateMachine.isValidTransition(RefundStatus.COMPLETED, RefundStatus.REVERSED)).isTrue();
     }
 
     @Test
