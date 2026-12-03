@@ -3,6 +3,8 @@ package com.smarttravel.modules.payment.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smarttravel.modules.payment.config.RazorpayProperties;
 import com.smarttravel.modules.payment.gateway.RazorpayPaymentGateway;
+import com.smarttravel.common.security.JwtTokenProvider;
+import com.smarttravel.common.security.CustomUserDetailsService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -45,6 +47,14 @@ class RazorpayStandardCheckoutControllerTest {
 
     @MockBean
     private RazorpayPaymentGateway paymentGateway;
+
+    // WebMvcTest discovers filter components even when MockMvc filters are disabled.
+    // Supply their dependencies so this isolated controller slice starts cleanly.
+    @MockBean
+    private JwtTokenProvider jwtTokenProvider;
+
+    @MockBean
+    private CustomUserDetailsService customUserDetailsService;
 
     @BeforeEach
     void setUp() {
