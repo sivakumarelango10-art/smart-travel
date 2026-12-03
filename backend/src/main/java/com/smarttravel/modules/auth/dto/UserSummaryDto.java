@@ -26,6 +26,7 @@ public class UserSummaryDto {
 
     @Schema(description = "Account Status", example = "ACTIVE")
     private String accountStatus;
+    private String authProvider;
 
     public UserSummaryDto() {
     }
@@ -55,6 +56,7 @@ public class UserSummaryDto {
         private String email;
         private List<String> roles;
         private String accountStatus;
+        private String authProvider;
 
         public Builder id(String id) {
             this.id = id;
@@ -81,8 +83,15 @@ public class UserSummaryDto {
             return this;
         }
 
+        public Builder authProvider(String authProvider) {
+            this.authProvider = authProvider;
+            return this;
+        }
+
         public UserSummaryDto build() {
-            return new UserSummaryDto(id, fullName, email, roles, accountStatus);
+            UserSummaryDto response = new UserSummaryDto(id, fullName, email, roles, accountStatus);
+            response.setAuthProvider(authProvider);
+            return response;
         }
     }
 
@@ -124,5 +133,13 @@ public class UserSummaryDto {
 
     public void setAccountStatus(String accountStatus) {
         this.accountStatus = accountStatus;
+    }
+
+    public String getAuthProvider() {
+        return authProvider;
+    }
+
+    public void setAuthProvider(String authProvider) {
+        this.authProvider = authProvider;
     }
 }
