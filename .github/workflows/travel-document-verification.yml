@@ -43,6 +43,6 @@ jobs:
         working-directory: backend
         run: >-
           chmod +x mvnw &&
-          ./mvnw --batch-mode --no-transfer-progress
+          bash ./mvnw --batch-mode --no-transfer-progress
           -Dtest=QrCodePngGeneratorTest,BoardingPassVerificationControllerTest,BoardingPassScannerFlowIntegrationTest,BoardingPassPdfServiceTest,TicketServiceTest,TicketPdfServiceTest,HotelBookingServiceTest
           test
