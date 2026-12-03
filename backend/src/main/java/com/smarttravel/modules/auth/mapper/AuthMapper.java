@@ -31,6 +31,7 @@ public final class AuthMapper {
                 .email(user.getEmail())
                 .roles(roles)
                 .accountStatus(user.getAccountStatus() != null ? user.getAccountStatus().name() : null)
+                .authProvider(user.getAuthProvider() != null ? user.getAuthProvider().name() : null)
                 .build();
     }
 
@@ -50,6 +51,7 @@ public final class AuthMapper {
                 .lastName(user.getLastName())
                 .email(user.getEmail())
                 .phoneNumber(user.getPhoneNumber())
+                .authProvider(user.getAuthProvider() != null ? user.getAuthProvider().name() : null)
                 .roles(roles)
                 .accountStatus(user.getAccountStatus())
                 .emailVerified(user.isEmailVerified())
