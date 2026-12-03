@@ -209,7 +209,6 @@ class PricingBookingIntegrationAuditTest {
     @DisplayName("33. Expired price freeze is rejected during booking creation")
     void testExpiredFreezeRejectedInBooking() {
         when(flightRepository.findByIdAndActiveTrue("flight-book-01")).thenReturn(Optional.of(flight));
-        when(reservationService.reserveSeats("flight-book-01", CabinClass.ECONOMY, 1)).thenReturn(true);
 
         PriceFreeze expired = PriceFreeze.builder()
                 .id("freeze-exp-01")
@@ -238,7 +237,6 @@ class PricingBookingIntegrationAuditTest {
     @DisplayName("34. Price freeze for different flight or cabin class is rejected")
     void testMismatchedFreezeRejectedInBooking() {
         when(flightRepository.findByIdAndActiveTrue("flight-book-01")).thenReturn(Optional.of(flight));
-        when(reservationService.reserveSeats("flight-book-01", CabinClass.ECONOMY, 1)).thenReturn(true);
 
         PriceFreeze wrongFlightFreeze = PriceFreeze.builder()
                 .id("freeze-wrong-flight")
