@@ -228,16 +228,12 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
   };
 
   const finalizeConfirmedBooking = async (bookingId: string, fallbackBooking: HotelBooking, paymentId?: string) => {
-    let resolved = fallbackBooking;
-    try {
-      resolved = await hotelService.getBooking(bookingId);
-    } catch {
-      resolved = {
-        ...fallbackBooking,
-        status: 'CONFIRMED',
-        paymentStatus: 'PAID',
-        paymentId: paymentId || fallbackBooking.paymentId,
-      };
+    // A successful payment callback is not enough to display a confirmed voucher.
+    // Re-fetch the authoritative booking state; never synthesize PAID/CONFIRMED on a network error.
+    const resolved = await hotelService.getBooking(bookingId);
+    const paymentIsVerified = ['PAID', 'VERIFIED', 'COMPLETED'].includes((resolved.paymentStatus || '').toUpperCase());
+    if (resolved.status !== 'CONFIRMED' || !paymentIsVerified) {
+      throw new Error('Payment was received, but SmartTravel has not confirmed the reservation yet. Please check My Bookings before using the voucher.');
     }
     pendingBookingRef.current = null;
     cacheHotelBookingLocally(resolved);
@@ -285,11 +281,9 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
         setStep('PAYMENT');
         setPaymentMethod('RAZORPAY');
         setBookingError(
-          `Reservation ${pendingBooking.bookingReference} is held, but ${selectedMethod} sandbox verification is disabled in production. Please complete payment via Razorpay Web Checkout.`
+          verifyErr?.message ||
+          `Reservation ${pendingBooking.bookingReference} is still on hold. Payment/booking verification did not complete. Check My Bookings before retrying.`
         );
-        if (verifyErr?.status && verifyErr.status >= 500) {
-          setBookingError(verifyErr?.message || 'Payment verification failed.');
-        }
       }
     } catch (err: any) {
       setBookingError(err?.message || 'Failed to complete hotel reservation. Please try again.');
@@ -400,7 +394,8 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
 
   // Authoritative total payment amount
   const totalPayAmount = priceData?.totalAmount || (room.nightlyRate ? room.nightlyRate * (priceData?.nights || 1) * roomCount : 20160);
-  const upiPaymentUri = `upi://pay?pa=smarttravel@icici&pn=SmartTravel%20Hotels&am=${totalPayAmount}&cu=INR&tn=Hotel%20Stay%20${encodeURIComponent(hotel.name)}`;
+  // The UPI option is a demo simulator. Never create a live upi:// intent or send funds to a placeholder VPA.
+  const upiPaymentUri = `SMARTTRAVEL-DEMO-UPI|NOT-A-REAL-PAYMENT|INR|${totalPayAmount.toFixed(2)}|${hotel.id}`;
 
   const modalContent = (
     <>
@@ -800,16 +795,16 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
                     {/* QR Details & Instruction */}
                     <div className="space-y-2 text-center sm:text-left flex-1">
                       <div className="flex items-center justify-center sm:justify-start gap-2">
-                        <span className="text-xs font-extrabold text-white">Scan & Pay via any UPI App</span>
+                        <span className="text-xs font-extrabold text-white">Demo UPI QR (not a payment request)</span>
                         <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/30 text-amber-300 text-[10px] font-bold">
                           Session: {formatTimer(upiTimer)}
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-400 leading-relaxed">
-                        Open Google Pay, PhonePe, Paytm, or BHIM on your smartphone to scan this QR code. Exact amount of <strong>₹{totalPayAmount.toLocaleString()}</strong> will be requested.
+                        This is a demo-only QR payload. It does not open a UPI app, create a payment request, or transfer money. Use the simulator below to test the booking flow.
                       </p>
-                      <div className="text-[10px] text-slate-500 font-mono">
-                        VPA: <span className="text-amber-300">smarttravel@icici</span> | Ref: {hotel.name.slice(0, 12)}
+                      <div className="text-[10px] text-amber-300 font-semibold">
+                        Demo amount: ₹{totalPayAmount.toLocaleString('en-IN')} · No real payment collected
                       </div>
 
                       {/* 1-Click UPI Simulator for Instant Demo Checkout */}
