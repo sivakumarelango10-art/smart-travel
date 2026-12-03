@@ -90,7 +90,8 @@ export const HotelInvoiceModal: React.FC<HotelInvoiceModalProps> = ({ booking, o
     window.print();
   };
 
-  const invoiceNumber = `INV-2026-${booking.bookingReference.replace(/[^A-Z0-9]/gi, '').toUpperCase()}`;
+  const invoiceYear = booking.createdAt ? new Date(booking.createdAt).getFullYear() : new Date().getFullYear();
+  const invoiceNumber = `INV-${invoiceYear}-${booking.bookingReference.replace(/[^A-Z0-9]/gi, '').toUpperCase()}`;
   const invoiceDate = booking.createdAt
     ? new Date(booking.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
     : new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
@@ -100,7 +101,9 @@ export const HotelInvoiceModal: React.FC<HotelInvoiceModalProps> = ({ booking, o
   const cgstAmount = Math.round(totalTax / 2);
   const sgstAmount = totalTax - cgstAmount;
 
-  const verificationUrl = `https://smart-travel-sage.vercel.app/verify/hotel/${booking.bookingReference}`;
+  const verificationUrl = `${window.location.origin}/verify/hotel/${encodeURIComponent(booking.verificationToken || booking.bookingReference)}`;
+  const isPaymentVerified = booking.status === 'CONFIRMED'
+    && ['PAID', 'VERIFIED', 'COMPLETED'].includes((booking.paymentStatus || '').toUpperCase());
 
   const modalContent = (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md overflow-y-auto animate-fade-in">
@@ -166,8 +169,8 @@ export const HotelInvoiceModal: React.FC<HotelInvoiceModalProps> = ({ booking, o
               <div className="text-xs text-slate-500">
                 Booking Reference (PNR): <strong className="text-amber-600 font-mono font-bold">{booking.bookingReference}</strong>
               </div>
-              <div className="inline-block px-2.5 py-0.5 mt-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
-                ✓ PAYMENT STATUS: PAID IN FULL
+              <div className={`inline-block px-2.5 py-0.5 mt-1 rounded-full border text-[11px] font-bold ${isPaymentVerified ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
+                {isPaymentVerified ? 'PAYMENT STATUS: VERIFIED' : `PAYMENT STATUS: ${booking.paymentStatus || 'PENDING'}`}
               </div>
             </div>
           </div>
@@ -253,21 +256,18 @@ export const HotelInvoiceModal: React.FC<HotelInvoiceModalProps> = ({ booking, o
             {/* Payment Authentication & QR Stamp */}
             <div className="sm:col-span-6 p-4 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center gap-4">
               <div className="flex-shrink-0 bg-white p-1.5 rounded-xl border border-slate-200 shadow-sm">
-                <RealQRCode value={verificationUrl} size={88} />
+                <RealQRCode value={verificationUrl} size={128} />
               </div>
               <div className="space-y-1 text-xs">
                 <div className="font-bold text-slate-800 flex items-center gap-1">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                  <span>Digitally Verified & Stamped</span>
+                  <ShieldCheck className={`w-4 h-4 ${isPaymentVerified ? 'text-emerald-600' : 'text-amber-600'}`} />
+                  <span>Reservation verification QR</span>
                 </div>
-                <div className="text-[11px] text-slate-600">
-                  Transaction: <strong className="font-mono text-slate-900">{booking.paymentId || 'TXN-UPI-984271'}</strong>
-                </div>
-                <div className="text-[11px] text-slate-600">
-                  Mode: <strong>UPI / Bank Transfer (Instant Settle)</strong>
-                </div>
-                <div className="text-[10px] text-slate-400">
-                  Scan QR code with any device to verify booking validity with hotel front-desk system.
+                {booking.paymentId && <div className="text-[11px] text-slate-600">
+                  Payment reference: <strong className="font-mono text-slate-900">{booking.paymentId}</strong>
+                </div>}
+                <div className="text-[10px] text-slate-500">
+                  Scan to check the reservation status with SmartTravel. This QR does not initiate or collect payment.
                 </div>
               </div>
             </div>

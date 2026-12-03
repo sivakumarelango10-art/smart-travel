@@ -175,6 +175,7 @@ export interface CreateHotelBookingRequest {
 export interface HotelBooking {
   id: string;
   bookingReference: string;
+  verificationToken?: string;
   userId: string;
   userEmail: string;
   hotelId: string;

@@ -38,8 +38,13 @@ export const HotelVerificationPage: React.FC = () => {
       };
     }
 
+    const legacyReference = token.toUpperCase().startsWith('HTL-');
+    const verificationPath = legacyReference
+      ? `/v1/hotels/bookings/verify/by-reference/${encodeURIComponent(token)}`
+      : `/v1/hotels/bookings/verify/${encodeURIComponent(token)}`;
+
     apiClient
-      .get(`/v1/hotels/bookings/verify/${encodeURIComponent(token)}`)
+      .get(verificationPath)
       .then((res) => {
         if (!active) return;
         if (res.data?.success && res.data?.data) setVerification(res.data.data);

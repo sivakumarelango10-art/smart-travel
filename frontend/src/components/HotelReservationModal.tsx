@@ -1055,7 +1055,10 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
 
                   {/* Scannable Check-In QR */}
                   <div className="bg-white p-1.5 rounded-xl shadow-md border border-white/20 flex-shrink-0 text-center">
-                    <RealQRCode value={`https://smart-travel-sage.vercel.app/verify/hotel/${bookingResult.bookingReference}`} size={72} />
+                    <RealQRCode
+                      value={`${window.location.origin}/verify/hotel/${encodeURIComponent(bookingResult.verificationToken || bookingResult.bookingReference)}`}
+                      size={120}
+                    />
                     <div className="text-[8px] text-slate-600 font-bold mt-0.5">FRONT DESK SCAN</div>
                   </div>
                 </div>
