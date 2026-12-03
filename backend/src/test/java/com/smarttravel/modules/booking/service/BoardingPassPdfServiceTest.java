@@ -17,10 +17,11 @@ class BoardingPassPdfServiceTest {
     private final BoardingPassPdfService pdfService = new BoardingPassPdfServiceImpl();
 
     @Test
-    @DisplayName("generateBoardingPassPdf generates valid PDF bytes with embedded vector PDF417 and Barcode128")
+    @DisplayName("generateBoardingPassPdf generates valid PDF bytes with embedded QR Code and Code128")
     void testGenerateBoardingPassPdf() {
         BoardingPass bp = BoardingPass.builder()
                 .boardingPassNumber("BP-TEST98765432")
+                .verificationToken("test-token-qr-boarding-pass")
                 .bookingReference("ST8K4P2Q")
                 .ticketNumber("ST-MW827QQJRL45")
                 .eTicketNumber("ST-MW827QQJRL45-01")

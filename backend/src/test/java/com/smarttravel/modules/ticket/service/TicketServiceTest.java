@@ -194,6 +194,20 @@ class TicketServiceTest {
     }
 
     @Test
+    @DisplayName("Should reject new ticket issuance when no verified payment exists")
+    void shouldRejectIssuanceWithoutVerifiedPayment() {
+        when(ticketRepository.findFirstByBookingId("bk-001")).thenReturn(Optional.empty());
+        when(bookingRepository.findById("bk-001")).thenReturn(Optional.of(confirmedBooking));
+        when(paymentRepository.findByBookingId("bk-001")).thenReturn(List.of());
+
+        assertThatThrownBy(() -> ticketService.issueTicket("bk-001"))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("verified payment record");
+
+        verify(ticketRepository, never()).save(any(Ticket.class));
+    }
+
+    @Test
     @DisplayName("Should return existing ticket when issueTicket is invoked idempotently")
     void shouldReturnExistingTicketIdempotently() {
         when(ticketRepository.findFirstByBookingId("bk-001")).thenReturn(Optional.of(existingTicket));
