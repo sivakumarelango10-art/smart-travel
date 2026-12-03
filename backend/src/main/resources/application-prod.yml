@@ -43,6 +43,7 @@ smarttravel:
   payment:
     razorpay:
       enabled: ${RAZORPAY_ENABLED:true}
+      # Keep false for real-money deployments. Set true only for the explicitly simulated public demo flow.
       allow-simulated: ${RAZORPAY_ALLOW_SIMULATED:false}
       key-id: ${RAZORPAY_KEY_ID}
       key-secret: ${RAZORPAY_KEY_SECRET}

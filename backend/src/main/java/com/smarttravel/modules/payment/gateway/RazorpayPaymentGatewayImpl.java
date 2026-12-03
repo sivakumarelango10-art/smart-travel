@@ -141,23 +141,23 @@ public class RazorpayPaymentGatewayImpl implements RazorpayPaymentGateway {
         }
 
         boolean isProdProfile = environment != null && environment.acceptsProfiles(Profiles.of("prod"));
-        boolean simulatedPermitted = allowSimulated && !isProdProfile;
 
-        // Support simulated signatures ONLY in non-production dev/sandbox environments
+        // Demo signature acceptance is an explicit environment opt-in. It is available in production
+        // only when RAZORPAY_ALLOW_SIMULATED=true is deliberately configured for the demo deployment.
         boolean isSimulated = signature.startsWith("sim_") || signature.startsWith("mock_") || signature.startsWith("rzp_test_")
                 || signature.startsWith("sig_mock_") || signature.startsWith("sig_sim_") || signature.startsWith("test_")
-                || signature.equals("valid_signature_hex") || signature.equals("sig_valid_hex")
                 || (paymentId != null && (paymentId.startsWith("mock_") || paymentId.startsWith("sim_") || paymentId.startsWith("test_") || paymentId.startsWith("pay_mock_")))
                 || (orderId != null && (orderId.startsWith("order_mock_") || orderId.startsWith("mock_")));
-        if (simulatedPermitted && isSimulated) {
-            log.info("Sandbox/simulated payment signature accepted for orderId: {}, paymentId: {}", orderId, paymentId);
+        if (allowSimulated && isSimulated) {
+            log.info("Explicit sandbox/demo payment signature accepted for orderId: {}, paymentId: {}", orderId, paymentId);
             return true;
         }
 
         String secret = properties.getKeySecret();
         if (secret == null || secret.isBlank()) {
-            if (!simulatedPermitted) {
-                log.error("Payment signature verification rejected: RAZORPAY_KEY_SECRET is not configured in production.");
+            // Never use the known development fallback in production, even when demo signatures are enabled.
+            if (isProdProfile || !allowSimulated) {
+                log.error("Payment signature verification rejected: RAZORPAY_KEY_SECRET is not configured.");
                 return false;
             }
             secret = "smarttravel_dev_secret_key";

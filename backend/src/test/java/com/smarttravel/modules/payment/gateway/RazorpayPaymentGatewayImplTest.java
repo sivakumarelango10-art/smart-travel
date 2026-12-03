@@ -40,16 +40,29 @@ class RazorpayPaymentGatewayImplTest {
     }
 
     @Test
-    @DisplayName("Simulated payment signatures are rejected when prod profile is active")
-    void testSimulatedSignatureRejectedInProdProfile() {
-        RazorpayProperties props = new RazorpayProperties(true, "rzp_live_dummyKey", "dummy_secret_key_123", "INR");
+    @DisplayName("Explicitly enabled demo signatures are accepted in the prod profile")
+    void testSimulatedSignatureAcceptedInProdWhenExplicitlyEnabled() {
+        RazorpayProperties props = new RazorpayProperties(true, "rzp_test_dummyKey", "dummy_test_secret_123", "INR");
         MockEnvironment env = new MockEnvironment();
         env.setActiveProfiles("prod");
         RazorpayPaymentGatewayImpl gateway = new RazorpayPaymentGatewayImpl(props, env);
         ReflectionTestUtils.setField(gateway, "allowSimulated", true);
 
-        assertFalse(gateway.verifyPaymentSignature("order_123", "pay_123", "mock_sig_123"));
-        assertFalse(gateway.verifyPaymentSignature("order_123", "pay_123", "sim_sig_123"));
+        assertTrue(gateway.verifyPaymentSignature("order_123", "mock_pay_123", "mock_sig_123"));
+        assertTrue(gateway.verifyPaymentSignature("order_123", "sim_123", "sim_sig_123"));
+        assertFalse(gateway.verifyPaymentSignature("order_123", "pay_123", "not_a_demo_signature"));
+    }
+
+    @Test
+    @DisplayName("Production never uses the development signing secret as a fallback")
+    void testDevelopmentSecretFallbackRejectedInProdEvenWhenDemoIsEnabled() {
+        RazorpayProperties props = new RazorpayProperties(true, "rzp_test_dummyKey", "", "INR");
+        MockEnvironment env = new MockEnvironment();
+        env.setActiveProfiles("prod");
+        RazorpayPaymentGatewayImpl gateway = new RazorpayPaymentGatewayImpl(props, env);
+        ReflectionTestUtils.setField(gateway, "allowSimulated", true);
+
+        assertFalse(gateway.verifyPaymentSignature("order_123", "pay_123", "not_a_demo_signature"));
     }
 
     @Test
