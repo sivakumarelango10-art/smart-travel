@@ -11,12 +11,20 @@ public class DeleteAccountRequest {
     @Schema(description = "Reason for account deletion", example = "No longer using service")
     private String reason;
 
+    @Schema(description = "Fresh Google ID token for re-authenticating Google-only accounts")
+    private String googleCredential;
+
     public DeleteAccountRequest() {
     }
 
     public DeleteAccountRequest(String password, String reason) {
+        this(password, reason, null);
+    }
+
+    public DeleteAccountRequest(String password, String reason, String googleCredential) {
         this.password = password;
         this.reason = reason;
+        this.googleCredential = googleCredential;
     }
 
     public static Builder builder() {
@@ -26,6 +34,7 @@ public class DeleteAccountRequest {
     public static class Builder {
         private String password;
         private String reason;
+        private String googleCredential;
 
         public Builder password(String password) {
             this.password = password;
@@ -37,8 +46,13 @@ public class DeleteAccountRequest {
             return this;
         }
 
+        public Builder googleCredential(String googleCredential) {
+            this.googleCredential = googleCredential;
+            return this;
+        }
+
         public DeleteAccountRequest build() {
-            return new DeleteAccountRequest(password, reason);
+            return new DeleteAccountRequest(password, reason, googleCredential);
         }
     }
 
@@ -56,5 +70,13 @@ public class DeleteAccountRequest {
 
     public void setReason(String reason) {
         this.reason = reason;
+    }
+
+    public String getGoogleCredential() {
+        return googleCredential;
+    }
+
+    public void setGoogleCredential(String googleCredential) {
+        this.googleCredential = googleCredential;
     }
 }

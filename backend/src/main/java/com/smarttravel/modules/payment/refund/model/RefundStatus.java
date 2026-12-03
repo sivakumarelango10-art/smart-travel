@@ -11,5 +11,6 @@ public enum RefundStatus {
     PROCESSING,
     COMPLETED,
     FAILED,
+    REVERSED,
     CANCELLED
 }

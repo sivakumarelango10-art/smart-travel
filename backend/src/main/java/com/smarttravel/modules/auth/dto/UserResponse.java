@@ -34,6 +34,9 @@ public class UserResponse {
     @Schema(description = "Contact Phone Number", example = "+919876543210")
     private String phoneNumber;
 
+    @Schema(description = "Authentication provider linked to this account", example = "GOOGLE")
+    private String authProvider;
+
     @Schema(description = "Assigned Roles", example = "[\"ROLE_USER\"]")
     private List<String> roles;
 
@@ -88,6 +91,7 @@ public class UserResponse {
         private String lastName;
         private String email;
         private String phoneNumber;
+        private String authProvider;
         private List<String> roles;
         private AccountStatus accountStatus;
         private boolean emailVerified;
@@ -123,6 +127,11 @@ public class UserResponse {
 
         public Builder phoneNumber(String phoneNumber) {
             this.phoneNumber = phoneNumber;
+            return this;
+        }
+
+        public Builder authProvider(String authProvider) {
+            this.authProvider = authProvider;
             return this;
         }
 
@@ -162,8 +171,10 @@ public class UserResponse {
         }
 
         public UserResponse build() {
-            return new UserResponse(id, fullName, firstName, lastName, email, phoneNumber, roles,
+            UserResponse response = new UserResponse(id, fullName, firstName, lastName, email, phoneNumber, roles,
                     accountStatus, emailVerified, preferences, createdAt, updatedAt, lastLoginAt);
+            response.setAuthProvider(authProvider);
+            return response;
         }
     }
 
@@ -213,6 +224,14 @@ public class UserResponse {
 
     public void setPhoneNumber(String phoneNumber) {
         this.phoneNumber = phoneNumber;
+    }
+
+    public String getAuthProvider() {
+        return authProvider;
+    }
+
+    public void setAuthProvider(String authProvider) {
+        this.authProvider = authProvider;
     }
 
     public List<String> getRoles() {

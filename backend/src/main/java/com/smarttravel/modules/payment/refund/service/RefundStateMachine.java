@@ -29,12 +29,14 @@ public class RefundStateMachine {
         // PROCESSING transitions
         VALID_TRANSITIONS.put(RefundStatus.PROCESSING, EnumSet.of(
                 RefundStatus.COMPLETED,
-                RefundStatus.FAILED
+                RefundStatus.FAILED,
+                RefundStatus.REVERSED
         ));
 
         // Terminal states
-        VALID_TRANSITIONS.put(RefundStatus.COMPLETED, Collections.emptySet());
+        VALID_TRANSITIONS.put(RefundStatus.COMPLETED, EnumSet.of(RefundStatus.REVERSED));
         VALID_TRANSITIONS.put(RefundStatus.FAILED, Collections.emptySet());
+        VALID_TRANSITIONS.put(RefundStatus.REVERSED, Collections.emptySet());
         VALID_TRANSITIONS.put(RefundStatus.CANCELLED, Collections.emptySet());
     }
 

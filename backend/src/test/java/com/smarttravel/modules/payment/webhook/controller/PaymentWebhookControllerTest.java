@@ -70,7 +70,7 @@ class PaymentWebhookControllerTest {
                 .receivedAt(Instant.now())
                 .build();
 
-        when(paymentWebhookService.handleWebhook(any(byte[].class), eq("valid_sig_hex")))
+        when(paymentWebhookService.handleWebhook(any(byte[].class), eq("valid_sig_hex"), any()))
                 .thenReturn(responseEvent);
 
         mockMvc.perform(post("/api/v1/payments/webhook")
@@ -89,7 +89,7 @@ class PaymentWebhookControllerTest {
     void testHandleWebhook_InvalidSignature() throws Exception {
         String payload = "{\"event\":\"payment.captured\"}";
 
-        when(paymentWebhookService.handleWebhook(any(byte[].class), eq("invalid_sig")))
+        when(paymentWebhookService.handleWebhook(any(byte[].class), eq("invalid_sig"), any()))
                 .thenThrow(new BadRequestException("Invalid webhook signature"));
 
         mockMvc.perform(post("/api/v1/payments/webhook")

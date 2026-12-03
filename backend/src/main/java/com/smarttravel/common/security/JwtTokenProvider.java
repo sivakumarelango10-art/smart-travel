@@ -112,6 +112,23 @@ public class JwtTokenProvider {
                 .compact();
     }
 
+    /**
+     * Returns true only for JWTs explicitly issued as access tokens.
+     * Refresh tokens must never authorize ordinary API requests.
+     */
+    public boolean isAccessToken(String token) {
+        try {
+            Claims claims = Jwts.parser()
+                    .verifyWith(getSigningKey())
+                    .build()
+                    .parseSignedClaims(token)
+                    .getPayload();
+            return "access".equals(claims.get("type", String.class));
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
     public boolean isRefreshToken(String token) {
         try {
             Claims claims = Jwts.parser()

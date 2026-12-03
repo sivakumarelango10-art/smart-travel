@@ -34,7 +34,8 @@ class PaymentStateMachineTest {
             "PENDING, VERIFIED",
             "PENDING, FAILED",
             "PENDING, CANCELLED",
-            "PENDING, EXPIRED"
+            "PENDING, EXPIRED",
+            "FAILED, VERIFIED"
     })
     @DisplayName("Permitted state transitions should return true and validate cleanly")
     void testValidTransitions(PaymentStatus from, PaymentStatus to) {
@@ -53,7 +54,6 @@ class PaymentStateMachineTest {
             "FAILED, CREATED",
             "FAILED, ORDER_CREATED",
             "FAILED, PENDING",
-            "FAILED, VERIFIED",
             "CANCELLED, CREATED",
             "CANCELLED, ORDER_CREATED",
             "CANCELLED, PENDING",

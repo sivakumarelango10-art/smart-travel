@@ -11,6 +11,10 @@ on:
       - "backend/**"
       - ".github/workflows/travel-document-verification.yml"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -42,7 +46,6 @@ jobs:
       - name: Run QR and travel-document regression tests
         working-directory: backend
         run: >-
-          chmod +x mvnw &&
-          bash ./mvnw --batch-mode --no-transfer-progress
+          mvn --batch-mode --no-transfer-progress
           -Dtest=QrCodePngGeneratorTest,BoardingPassVerificationControllerTest,BoardingPassScannerFlowIntegrationTest,BoardingPassPdfServiceTest,TicketServiceTest,TicketPdfServiceTest,HotelBookingServiceTest
           test

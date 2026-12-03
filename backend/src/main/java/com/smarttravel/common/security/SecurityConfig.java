@@ -63,6 +63,9 @@ public class SecurityConfig {
                 .headers(headers -> headers
                         .frameOptions(HeadersConfigurer.FrameOptionsConfig::deny)
                         .contentTypeOptions(contentTypeOptions -> {})
+                        .httpStrictTransportSecurity(hsts -> hsts
+                                .includeSubDomains(true)
+                                .maxAgeInSeconds(31536000))
                         .referrerPolicy(referrer -> referrer.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
                 )
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -196,10 +199,6 @@ public class SecurityConfig {
                                 "/v1/hotels/bookings/verify/**", "/api/v1/hotels/bookings/verify/**",
                                 "/v1/tickets/verify/**", "/api/v1/tickets/verify/**"
                         ).permitAll()
-                        // Public AI Assistant Travel Insights (GET endpoints)
-                        .requestMatchers(org.springframework.http.HttpMethod.GET,
-                                "/v1/ai/**", "/api/v1/ai/**", "/api/ai/**"
-                        ).permitAll()
                         // Public Web Push public key
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
                                 "/v1/notifications/push/public-key", "/api/v1/notifications/push/public-key"
@@ -246,10 +245,10 @@ public class SecurityConfig {
                 .toList();
 
         configuration.setAllowedOrigins(origins);
+        // Production origins must be explicitly listed in app.cors.allowed-origins.
+        // Only localhost patterns are retained as a convenience for local development.
         configuration.setAllowedOriginPatterns(List.of(
-                "http://localhost:*",
-                "https://*.vercel.app",
-                "https://smart-travel-sage.vercel.app"
+                "http://localhost:*"
         ));
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"));
         configuration.setAllowedHeaders(List.of(
@@ -258,7 +257,7 @@ public class SecurityConfig {
                 "X-Request-ID", "X-Correlation-ID"
         ));
         configuration.setExposedHeaders(List.of("Authorization", "Link", "X-Total-Count", "X-Request-ID", "X-Correlation-ID", "X-Response-Time", "Server-Timing"));
-        configuration.setAllowCredentials(true);
+        configuration.setAllowCredentials(false);
         configuration.setMaxAge(3600L);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

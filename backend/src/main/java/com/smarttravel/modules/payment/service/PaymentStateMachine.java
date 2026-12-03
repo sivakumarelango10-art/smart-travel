@@ -42,9 +42,12 @@ public class PaymentStateMachine {
                 PaymentStatus.EXPIRED
         ));
 
+        // A FAILED payment can still be captured after a customer retries at the issuer/TPAP.
+        // Only a verified gateway capture event may recover it to VERIFIED.
+        VALID_TRANSITIONS.put(PaymentStatus.FAILED, EnumSet.of(PaymentStatus.VERIFIED));
+
         // Terminal states (no further transitions permitted)
         VALID_TRANSITIONS.put(PaymentStatus.VERIFIED, Collections.emptySet());
-        VALID_TRANSITIONS.put(PaymentStatus.FAILED, Collections.emptySet());
         VALID_TRANSITIONS.put(PaymentStatus.CANCELLED, Collections.emptySet());
         VALID_TRANSITIONS.put(PaymentStatus.EXPIRED, Collections.emptySet());
     }

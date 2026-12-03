@@ -6,6 +6,10 @@ export const TOKEN_KEY = 'smarttravel_access_token';
 export const REFRESH_TOKEN_KEY = 'smarttravel_refresh_token';
 export const USER_KEY = 'smarttravel_user';
 
+// Security note: access and refresh tokens currently use Web Storage for compatibility.
+// A future coordinated migration should move refresh tokens to HttpOnly, Secure,
+// SameSite cookies and keep access tokens short-lived.
+
 /**
  * Hardened Axios HTTP Client with JWT interceptors, X-Request-ID propagation,
  * request timeout safeguards, and standardized error normalization.

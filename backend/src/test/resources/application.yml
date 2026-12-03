@@ -1,4 +1,15 @@
+spring:
+  profiles:
+    active: test
+
 # Test-only configuration. This key must never be used by any deployed profile.
 app:
   jwt:
     secret: QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQQ==
+
+smarttravel:
+  payment:
+    razorpay:
+      allow-simulated: true
+      enabled: false
+      webhook-secret: test-only-webhook-secret-change-me

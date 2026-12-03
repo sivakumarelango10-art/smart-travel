@@ -185,10 +185,7 @@ class PaymentWebhookIntegrationTest {
     private String calculateSignature(byte[] payload) throws Exception {
         String secret = razorpayProperties.getWebhookSecret();
         if (secret == null || secret.isBlank()) {
-            secret = razorpayProperties.getKeySecret();
-        }
-        if (secret == null || secret.isBlank()) {
-            secret = "smarttravel_dev_secret_key";
+            throw new IllegalStateException("Test webhook signing secret must be configured");
         }
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));

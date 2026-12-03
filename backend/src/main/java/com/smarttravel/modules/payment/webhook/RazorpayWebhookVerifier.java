@@ -3,6 +3,10 @@ package com.smarttravel.modules.payment.webhook;
 import com.smarttravel.modules.payment.config.RazorpayProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
+import org.springframework.core.env.StandardEnvironment;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.Mac;
@@ -24,9 +28,20 @@ public class RazorpayWebhookVerifier {
     private static final String HMAC_SHA256 = "HmacSHA256";
 
     private final RazorpayProperties razorpayProperties;
+    private final Environment environment;
 
-    public RazorpayWebhookVerifier(RazorpayProperties razorpayProperties) {
+    @Autowired
+    public RazorpayWebhookVerifier(RazorpayProperties razorpayProperties, Environment environment) {
         this.razorpayProperties = razorpayProperties;
+        this.environment = environment;
+    }
+
+    /**
+     * Backward-compatible constructor for isolated unit tests and non-Spring callers.
+     * It deliberately has no active development profile, so simulation remains disabled.
+     */
+    public RazorpayWebhookVerifier(RazorpayProperties razorpayProperties) {
+        this(razorpayProperties, new StandardEnvironment());
     }
 
     /**
@@ -42,10 +57,11 @@ public class RazorpayWebhookVerifier {
             return false;
         }
 
-        // Support simulated signatures in development/sandbox mode
-        if (!razorpayProperties.isEnabled()) {
-            if (signatureHeader == null || signatureHeader.isBlank() || signatureHeader.startsWith("sim_") || signatureHeader.startsWith("mock_")) {
-                log.info("Simulated webhook signature accepted in sandbox/dev mode");
+        // Simulated webhook signatures are permitted only in explicit local/test profiles.
+        // A disabled gateway is not sufficient evidence that this is a safe environment.
+        if (!razorpayProperties.isEnabled() && environment.acceptsProfiles(Profiles.of("dev", "test", "local-mongo"))) {
+            if (signatureHeader != null && (signatureHeader.startsWith("sim_") || signatureHeader.startsWith("mock_"))) {
+                log.info("Simulated webhook signature accepted in an explicit non-production profile");
                 return true;
             }
         }
@@ -101,14 +117,10 @@ public class RazorpayWebhookVerifier {
         if (razorpayProperties.getWebhookSecret() != null && !razorpayProperties.getWebhookSecret().isBlank()) {
             return razorpayProperties.getWebhookSecret();
         }
-        if (razorpayProperties.getKeySecret() != null && !razorpayProperties.getKeySecret().isBlank()) {
-            log.warn("RAZORPAY_WEBHOOK_SECRET is not configured; falling back to RAZORPAY_KEY_SECRET for webhook verification.");
-            return razorpayProperties.getKeySecret();
-        }
-        // In dev / test environments when Razorpay live gateway is disabled (mock mode), permit test signature validation
-        if (!razorpayProperties.isEnabled()) {
-            return "smarttravel_dev_secret_key";
-        }
+        // Razorpay webhooks must use their separately configured webhook secret.
+        // The API key secret is not a safe substitute for this signing key.
+        // Never use a hardcoded fallback signing secret. Mock-mode tests use the
+        // simulated signature path above only in explicit non-production profiles.
         log.error("Neither RAZORPAY_WEBHOOK_SECRET nor RAZORPAY_KEY_SECRET is configured in live production mode. Webhook verification will fail.");
         return null;
     }

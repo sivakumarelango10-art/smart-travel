@@ -15,6 +15,9 @@ logging:
     org.springframework.web.socket: INFO
 
 smarttravel:
+  payment:
+    razorpay:
+      allow-simulated: ${RAZORPAY_ALLOW_SIMULATED:true}
   flight:
     simulation:
       enabled: ${FLIGHT_SIMULATION_ENABLED:false}

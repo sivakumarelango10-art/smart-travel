@@ -1,4 +1,5 @@
 import { apiClient, TOKEN_KEY, REFRESH_TOKEN_KEY, USER_KEY } from './api';
+import { flightStatusWebSocketManager } from './flightStatusWebSocketManager';
 import {
   ApiResponse,
   AuthResponse,
@@ -124,11 +125,24 @@ export const authService = {
   },
 
   async refreshToken(): Promise<ApiResponse<AuthResponse>> {
-    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY) || sessionStorage.getItem(REFRESH_TOKEN_KEY);
+    const rememberSession = localStorage.getItem(REFRESH_TOKEN_KEY) !== null
+      || (localStorage.getItem(TOKEN_KEY) !== null && sessionStorage.getItem(TOKEN_KEY) === null);
+    const storage = rememberSession ? localStorage : sessionStorage;
+    const refreshToken = storage.getItem(REFRESH_TOKEN_KEY);
+    if (!refreshToken) {
+      throw new Error('No refresh token is available. Please sign in again.');
+    }
+
     const res = await apiClient.post<ApiResponse<AuthResponse>>('/v1/auth/refresh-token', { refreshToken });
     if (res.data.success && res.data.data.accessToken) {
-      const storage = localStorage.getItem(TOKEN_KEY) ? localStorage : sessionStorage;
       storage.setItem(TOKEN_KEY, res.data.data.accessToken);
+      if (res.data.data.refreshToken) {
+        storage.setItem(REFRESH_TOKEN_KEY, res.data.data.refreshToken);
+      }
+      if (res.data.data.user) {
+        storage.setItem(USER_KEY, JSON.stringify(res.data.data.user));
+      }
+      flightStatusWebSocketManager.refreshAuthentication();
     }
     return res.data;
   },

@@ -126,7 +126,7 @@ public class PaymentReconciliationServiceImpl implements PaymentReconciliationSe
         }
 
         // 2. Currency verification
-        if (currency != null && payment.getCurrency() != null && !payment.getCurrency().equalsIgnoreCase(currency)) {
+        if (currency != null && !currency.isBlank() && payment.getCurrency() != null && !payment.getCurrency().equalsIgnoreCase(currency)) {
             log.error("Payment reconciliation mismatch: Expected currency {}, received {} for payment ID: {}",
                     payment.getCurrency(), currency, payment.getId());
             payment.setFailureReason("Currency mismatch: expected " + payment.getCurrency() + ", got " + currency);
@@ -151,6 +151,11 @@ public class PaymentReconciliationServiceImpl implements PaymentReconciliationSe
         // 4. Handle based on Booking Status
         if (booking.getStatus() == BookingStatus.CONFIRMED) {
             if (payment.getPaymentStatus() == PaymentStatus.VERIFIED) {
+                if (payment.getFailureReason() != null) {
+                    payment.setFailureReason(null);
+                    payment.setUpdatedAt(Instant.now());
+                    payment = paymentRepository.save(payment);
+                }
                 log.info("Payment and Booking ID: {} already confirmed. Returning idempotent success.", booking.getId());
                 if (ticketService != null) {
                     try {
@@ -170,6 +175,7 @@ public class PaymentReconciliationServiceImpl implements PaymentReconciliationSe
             }
             // Update payment record to VERIFIED if not yet updated
             payment.setPaymentStatus(PaymentStatus.VERIFIED);
+            payment.setFailureReason(null);
             payment.setRazorpayPaymentId(razorpayPaymentId);
             if (payment.getVerifiedAt() == null) {
                 payment.setVerifiedAt(Instant.now());
@@ -243,6 +249,7 @@ public class PaymentReconciliationServiceImpl implements PaymentReconciliationSe
         // 6. Normal Path: Transition Payment to VERIFIED
         if (paymentStateMachine.isValidTransition(payment.getPaymentStatus(), PaymentStatus.VERIFIED)) {
             payment.setPaymentStatus(PaymentStatus.VERIFIED);
+            payment.setFailureReason(null);
         }
         payment.setRazorpayPaymentId(razorpayPaymentId);
         payment.setVerifiedAt(Instant.now());
@@ -351,6 +358,11 @@ public class PaymentReconciliationServiceImpl implements PaymentReconciliationSe
 
         if (outcome == HotelBookingPaymentSupport.SettlementOutcome.ALREADY_CONFIRMED
                 && payment.getPaymentStatus() == PaymentStatus.VERIFIED) {
+            if (payment.getFailureReason() != null) {
+                payment.setFailureReason(null);
+                payment.setUpdatedAt(Instant.now());
+                payment = paymentRepository.save(payment);
+            }
             log.info("Payment and HotelBooking ID: {} already confirmed. Returning idempotent success.", hotelBooking.getId());
             HotelBookingPaymentSupport.notifyHotelConfirmed(hotelBooking, razorpayPaymentId, notificationService);
             return payment;
