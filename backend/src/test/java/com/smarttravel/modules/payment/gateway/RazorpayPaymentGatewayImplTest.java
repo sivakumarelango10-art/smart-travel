@@ -5,6 +5,19 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.ResponseEntity;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.web.client.RestTemplate;
+
+import java.util.Map;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -118,6 +131,53 @@ class RazorpayPaymentGatewayImplTest {
         var refund = gateway.refundPayment("pay_12345", 10000L, "customer request");
         assertTrue(refund.getId().startsWith("rfnd_test_"));
         assertTrue("created".equals(refund.getStatus()));
+    }
+
+    @Test
+    @DisplayName("Live Razorpay refund sends the persisted idempotency key and preserves pending status")
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void testLiveRefundUsesIdempotencyHeaderAndPendingStatus() {
+        RazorpayProperties props = new RazorpayProperties(
+                true, "rzp_live_dummyKey", "dummy_live_secret_123", "INR"
+        );
+        MockEnvironment env = new MockEnvironment();
+        env.setActiveProfiles("prod");
+        RestTemplate restTemplate = mock(RestTemplate.class);
+        RazorpayPaymentGatewayImpl gateway =
+                new RazorpayPaymentGatewayImpl(props, restTemplate, env);
+        ReflectionTestUtils.setField(gateway, "allowSimulated", false);
+
+        Map<String, Object> body = Map.of(
+                "id", "rfnd_123456789",
+                "payment_id", "pay_12345",
+                "amount", 10000,
+                "currency", "INR",
+                "status", "pending",
+                "created_at", 1796300000
+        );
+        when(restTemplate.exchange(
+                eq("https://api.razorpay.com/v1/payments/pay_12345/refund"),
+                eq(HttpMethod.POST),
+                any(HttpEntity.class),
+                any(ParameterizedTypeReference.class)
+        )).thenReturn(ResponseEntity.ok(body));
+
+        var result = gateway.refundPayment(
+                "pay_12345", 10000L, "FLIGHT_CANCELLED", "RF-123456789ABC"
+        );
+
+        org.mockito.ArgumentCaptor<HttpEntity> request =
+                org.mockito.ArgumentCaptor.forClass(HttpEntity.class);
+        verify(restTemplate).exchange(
+                eq("https://api.razorpay.com/v1/payments/pay_12345/refund"),
+                eq(HttpMethod.POST),
+                request.capture(),
+                any(ParameterizedTypeReference.class)
+        );
+        assertEquals("RF-123456789ABC",
+                request.getValue().getHeaders().getFirst("X-Refund-Idempotency"));
+        assertEquals("pending", result.getStatus());
+        assertEquals("rfnd_123456789", result.getId());
     }
 
     @Test
