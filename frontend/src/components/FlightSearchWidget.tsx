@@ -100,6 +100,7 @@ export const FlightSearchWidget: React.FC<FlightSearchWidgetProps> = ({
   const [airportSearchQuery, setAirportSearchQuery] = useState<string>('');
 
   const dateInputRef = useRef<HTMLInputElement | null>(null);
+  const returnDateInputRef = useRef<HTMLInputElement | null>(null);
 
   const selectedOriginAirport = airports.find((a) => a.code === origin) || airports[0];
   const selectedDestAirport = airports.find((a) => a.code === destination) || airports[1];
@@ -434,21 +435,64 @@ export const FlightSearchWidget: React.FC<FlightSearchWidgetProps> = ({
           {/* RETURN DATE (If Round Trip) */}
           {tripType === 'ROUND_TRIP' && (
             <div className="md:col-span-2 relative">
-              <div className="h-full min-w-0 p-3.5 rounded-xl bg-[#181A22] hover:bg-[#1F222E] border border-white/10 hover:border-amber-500/40 focus-within:border-amber-400 transition flex flex-col justify-center">
-                <label
-                  htmlFor="flight-return-date"
-                  className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2"
-                >
-                  <Calendar className="w-3.5 h-3.5 text-amber-400" />
-                  Return Date
-                </label>
+              <div
+                onClick={() => {
+                  const input = returnDateInputRef.current;
+                  if (!input) return;
+                  try {
+                    if (typeof input.showPicker === 'function') {
+                      input.showPicker();
+                    } else {
+                      input.focus();
+                    }
+                  } catch {
+                    input.focus();
+                  }
+                }}
+                className="h-full min-h-[110px] p-3.5 rounded-xl bg-[#181A22] hover:bg-[#1F222E] border border-white/10 hover:border-amber-500/40 focus-within:border-amber-400 transition group cursor-pointer relative flex flex-col justify-between select-none"
+              >
+                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-400 mb-1">
+                  <label
+                    htmlFor="flight-return-date"
+                    className="flex items-center gap-1.5 uppercase tracking-wider text-slate-400 group-hover:text-amber-400 transition cursor-pointer"
+                  >
+                    <Calendar className="w-3.5 h-3.5 text-amber-400" />
+                    Return Date
+                  </label>
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-500 group-hover:text-amber-400 transition" />
+                </div>
+
+                <div>
+                  <div className="text-base font-bold text-white tracking-tight">
+                    {new Date(returnDate + 'T00:00:00').toLocaleDateString('en-US', {
+                      day: 'numeric',
+                      month: 'short',
+                      weekday: 'short',
+                    })}
+                  </div>
+                  <p className="text-[11px] text-slate-400 font-normal mt-0.5">
+                    {new Date(returnDate + 'T00:00:00').getFullYear()}
+                  </p>
+                </div>
+
                 <input
+                  ref={returnDateInputRef}
                   id="flight-return-date"
                   type="date"
                   value={returnDate}
                   min={addDaysToDate(departureDate, 1)}
                   onChange={(e) => setReturnDate(e.target.value)}
-                  className="block w-full min-w-0 max-w-full rounded-lg bg-[#12131A] border border-white/10 px-2 py-2 text-xs sm:text-sm font-bold text-white focus:outline-none focus:border-amber-400 [color-scheme:dark]"
+                  onClick={(e) => {
+                    const input = e.currentTarget;
+                    try {
+                      if (typeof input.showPicker === 'function') {
+                        input.showPicker();
+                      }
+                    } catch {
+                      // The native input remains keyboard- and touch-accessible as a fallback.
+                    }
+                  }}
+                  className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 [appearance:none]"
                   aria-label="Return Date"
                   required
                 />
