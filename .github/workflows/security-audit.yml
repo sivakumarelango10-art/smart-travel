@@ -83,6 +83,16 @@ jobs:
           npm run lint
           npm run build
 
+  container-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Build production backend image
+        run: docker build --pull --file backend/Dockerfile --tag smarttravel-backend:ci backend
+      - name: Build production frontend image
+        run: docker build --pull --file frontend/Dockerfile --tag smarttravel-frontend:ci frontend
+
   backend-audit:
     runs-on: ubuntu-latest
     steps:
