@@ -23,6 +23,9 @@ public class TicketResponse {
     @Schema(description = "Public Ticket Number", example = "ST-8K4P2Q7X9Y1Z")
     private String ticketNumber;
 
+    @Schema(description = "Opaque token used by the public ticket verification QR")
+    private String verificationToken;
+
     @Schema(description = "Associated Booking ID", example = "66c1e101f1a2b3c4d5e6f801")
     private String bookingId;
 
@@ -154,6 +157,7 @@ public class TicketResponse {
     public static class Builder {
         private String id;
         private String ticketNumber;
+        private String verificationToken;
         private String bookingId;
         private String bookingReference;
         private String userId;
@@ -189,6 +193,11 @@ public class TicketResponse {
 
         public Builder ticketNumber(String ticketNumber) {
             this.ticketNumber = ticketNumber;
+            return this;
+        }
+
+        public Builder verificationToken(String verificationToken) {
+            this.verificationToken = verificationToken;
             return this;
         }
 
@@ -328,12 +337,14 @@ public class TicketResponse {
         }
 
         public TicketResponse build() {
-            return new TicketResponse(id, ticketNumber, bookingId, bookingReference, userId, userEmail,
+            TicketResponse response = new TicketResponse(id, ticketNumber, bookingId, bookingReference, userId, userEmail,
                     flightId, flightNumber, airline, airlineCode, aircraftModel,
                     departureAirport, arrivalAirport, departureTime, arrivalTime,
                     durationMinutes, cabinClass, passengerCount, passengers,
                     fareBreakdown, totalAmount, currency, status, paymentId,
                     razorpayPaymentId, issuedAt, cancelledAt, cancellationReason, pdfDownloadUrl);
+            response.setVerificationToken(verificationToken);
+            return response;
         }
     }
 
@@ -352,6 +363,9 @@ public class TicketResponse {
     public void setTicketNumber(String ticketNumber) {
         this.ticketNumber = ticketNumber;
     }
+
+    public String getVerificationToken() { return verificationToken; }
+    public void setVerificationToken(String verificationToken) { this.verificationToken = verificationToken; }
 
     public String getBookingId() {
         return bookingId;

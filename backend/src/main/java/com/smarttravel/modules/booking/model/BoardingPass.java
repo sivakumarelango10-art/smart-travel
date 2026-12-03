@@ -28,6 +28,9 @@ public class BoardingPass {
     @Indexed(unique = true)
     private String boardingPassNumber;
 
+    @Indexed(unique = true, sparse = true)
+    private String verificationToken;
+
     @Indexed
     private String checkInId;
 
@@ -130,6 +133,9 @@ public class BoardingPass {
     public String getBoardingPassNumber() { return boardingPassNumber; }
     public void setBoardingPassNumber(String boardingPassNumber) { this.boardingPassNumber = boardingPassNumber; }
 
+    public String getVerificationToken() { return verificationToken; }
+    public void setVerificationToken(String verificationToken) { this.verificationToken = verificationToken; }
+
     public String getCheckInId() { return checkInId; }
     public void setCheckInId(String checkInId) { this.checkInId = checkInId; }
 
@@ -205,6 +211,7 @@ public class BoardingPass {
     public static class Builder {
         private String id;
         private String boardingPassNumber;
+        private String verificationToken;
         private String checkInId;
         private String bookingId;
         private String bookingReference;
@@ -232,6 +239,7 @@ public class BoardingPass {
 
         public Builder id(String id) { this.id = id; return this; }
         public Builder boardingPassNumber(String boardingPassNumber) { this.boardingPassNumber = boardingPassNumber; return this; }
+        public Builder verificationToken(String verificationToken) { this.verificationToken = verificationToken; return this; }
         public Builder checkInId(String checkInId) { this.checkInId = checkInId; return this; }
         public Builder bookingId(String bookingId) { this.bookingId = bookingId; return this; }
         public Builder bookingReference(String bookingReference) { this.bookingReference = bookingReference; return this; }
@@ -258,11 +266,13 @@ public class BoardingPass {
         public Builder updatedAt(Instant updatedAt) { this.updatedAt = updatedAt; return this; }
 
         public BoardingPass build() {
-            return new BoardingPass(id, boardingPassNumber, checkInId, bookingId, bookingReference,
+            BoardingPass pass = new BoardingPass(id, boardingPassNumber, checkInId, bookingId, bookingReference,
                     userId, ticketNumber, eTicketNumber, passengerName, seatNumber, cabinClass,
                     flightNumber, airline, airlineCode, departureAirport, arrivalAirport,
                     departureTime, arrivalTime, boardingGroup, gate, terminal, boardingTime,
                     barcodeData, issuedAt, createdAt, updatedAt);
+            pass.setVerificationToken(verificationToken);
+            return pass;
         }
     }
 }

@@ -3,6 +3,7 @@ package com.smarttravel.modules.booking.service;
 
 import com.smarttravel.common.exception.ConflictException;
 import com.smarttravel.common.exception.ResourceNotFoundException;
+import com.smarttravel.common.security.QrVerificationTokenGenerator;
 import com.smarttravel.modules.booking.config.CheckInProperties;
 import com.smarttravel.modules.booking.dto.BoardingPassResponse;
 import com.smarttravel.modules.booking.dto.CheckInRequest;
@@ -185,6 +186,7 @@ public class CheckInServiceImpl implements CheckInService {
 
                 BoardingPass bp = BoardingPass.builder()
                         .boardingPassNumber(bpNumber)
+                        .verificationToken(QrVerificationTokenGenerator.generate())
                         .checkInId(checkInNumber)
                         .bookingId(booking.getId())
                         .bookingReference(booking.getBookingReference())
@@ -350,6 +352,7 @@ public class CheckInServiceImpl implements CheckInService {
         return BoardingPassResponse.builder()
                 .id(bp.getId())
                 .boardingPassNumber(bp.getBoardingPassNumber())
+                .verificationToken(bp.getVerificationToken())
                 .bookingReference(bp.getBookingReference())
                 .ticketNumber(bp.getTicketNumber())
                 .eTicketNumber(bp.getETicketNumber())

@@ -3,6 +3,7 @@ package com.smarttravel.modules.ticket.service;
 import com.smarttravel.common.exception.BadRequestException;
 import com.smarttravel.common.exception.ConflictException;
 import com.smarttravel.common.exception.ResourceNotFoundException;
+import com.smarttravel.common.security.QrVerificationTokenGenerator;
 import com.smarttravel.common.response.PageResponse;
 import com.smarttravel.modules.booking.model.Booking;
 import com.smarttravel.modules.booking.model.BookingStatus;
@@ -226,8 +227,12 @@ public class TicketServiceImpl implements TicketService {
                     .filter(p -> p.getPaymentStatus() == PaymentStatus.VERIFIED)
                     .findFirst();
 
-            String paymentId = verifiedPayment.map(Payment::getId).orElse(null);
-            String razorpayPaymentId = verifiedPayment.map(Payment::getRazorpayPaymentId).orElse(null);
+            if (verifiedPayment.isEmpty()) {
+                throw new ConflictException("Cannot issue an e-ticket without a verified payment record");
+            }
+
+            String paymentId = verifiedPayment.get().getId();
+            String razorpayPaymentId = verifiedPayment.get().getRazorpayPaymentId();
 
             // 4. Generate master and passenger ticket numbers
             String ticketNumber = ticketNumberGenerator.generateTicketNumber();
@@ -256,6 +261,7 @@ public class TicketServiceImpl implements TicketService {
             // 5. Build immutable Ticket snapshot
             Ticket ticket = Ticket.builder()
                     .ticketNumber(ticketNumber)
+                    .verificationToken(QrVerificationTokenGenerator.generate())
                     .bookingId(booking.getId())
                     .bookingReference(booking.getBookingReference())
                     .userId(booking.getUserId())

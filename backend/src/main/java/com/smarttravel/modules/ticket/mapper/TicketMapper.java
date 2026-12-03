@@ -32,6 +32,7 @@ public class TicketMapper {
         return TicketResponse.builder()
                 .id(ticket.getId())
                 .ticketNumber(ticket.getTicketNumber())
+                .verificationToken(ticket.getVerificationToken())
                 .bookingId(ticket.getBookingId())
                 .bookingReference(ticket.getBookingReference())
                 .userId(ticket.getUserId())

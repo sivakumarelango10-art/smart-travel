@@ -18,6 +18,9 @@ public class BoardingPassResponse {
     @Schema(description = "Public Boarding Pass Number", example = "BP-9AK72M189Q4L")
     private String boardingPassNumber;
 
+    @Schema(description = "Opaque token used by the public boarding-pass QR")
+    private String verificationToken;
+
     @Schema(description = "Booking PNR", example = "ST8K4P2Q")
     private String bookingReference;
 
@@ -109,6 +112,9 @@ public class BoardingPassResponse {
     public String getBoardingPassNumber() { return boardingPassNumber; }
     public void setBoardingPassNumber(String boardingPassNumber) { this.boardingPassNumber = boardingPassNumber; }
 
+    public String getVerificationToken() { return verificationToken; }
+    public void setVerificationToken(String verificationToken) { this.verificationToken = verificationToken; }
+
     public String getBookingReference() { return bookingReference; }
     public void setBookingReference(String bookingReference) { this.bookingReference = bookingReference; }
 
@@ -163,6 +169,7 @@ public class BoardingPassResponse {
     public static class Builder {
         private String id;
         private String boardingPassNumber;
+        private String verificationToken;
         private String bookingReference;
         private String ticketNumber;
         private String eTicketNumber;
@@ -183,6 +190,7 @@ public class BoardingPassResponse {
 
         public Builder id(String id) { this.id = id; return this; }
         public Builder boardingPassNumber(String boardingPassNumber) { this.boardingPassNumber = boardingPassNumber; return this; }
+        public Builder verificationToken(String verificationToken) { this.verificationToken = verificationToken; return this; }
         public Builder bookingReference(String bookingReference) { this.bookingReference = bookingReference; return this; }
         public Builder ticketNumber(String ticketNumber) { this.ticketNumber = ticketNumber; return this; }
         public Builder eTicketNumber(String eTicketNumber) { this.eTicketNumber = eTicketNumber; return this; }
@@ -202,10 +210,12 @@ public class BoardingPassResponse {
         public Builder issuedAt(Instant issuedAt) { this.issuedAt = issuedAt; return this; }
 
         public BoardingPassResponse build() {
-            return new BoardingPassResponse(id, boardingPassNumber, bookingReference, ticketNumber,
+            BoardingPassResponse response = new BoardingPassResponse(id, boardingPassNumber, bookingReference, ticketNumber,
                     eTicketNumber, passengerName, seatNumber, cabinClass, flightNumber, airline,
                     departureAirport, arrivalAirport, departureTime, arrivalTime, boardingGroup,
                     gate, terminal, boardingTime, issuedAt);
+            response.setVerificationToken(verificationToken);
+            return response;
         }
     }
 }
