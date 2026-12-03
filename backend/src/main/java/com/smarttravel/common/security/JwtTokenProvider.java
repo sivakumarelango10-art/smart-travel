@@ -29,7 +29,7 @@ public class JwtTokenProvider {
 
     private static final Logger log = LoggerFactory.getLogger(JwtTokenProvider.class);
 
-    @Value("${app.jwt.secret:dGhpcy1pcy1hLXNhbXBsZS01MTItYml0LXNlY3JldC1rZXktZm9yLXVzZS13aXRoLWpqd3Qtc21hcnR0cmF2ZWwtYXBwbGljYXRpb24tZGV2ZWxvcG1lbnQtdGVzdGluZw==}")
+    @Value("${app.jwt.secret:}")
     private String jwtSecret;
 
     @Value("${app.jwt.expiration-ms:86400000}")
@@ -39,24 +39,27 @@ public class JwtTokenProvider {
 
     @PostConstruct
     public void validateSecret() {
-        if (jwtSecret == null || jwtSecret.isBlank() || jwtSecret.length() < 32) {
-            log.warn("NOTICE: Incomplete or empty JWT secret detected. Applying standard 512-bit signing secret.");
-            jwtSecret = "dGhpcy1pcy1hLXNhbXBsZS01MTItYml0LXNlY3JldC1rZXktZm9yLXVzZS13aXRoLWpqd3Qtc21hcnR0cmF2ZWwtYXBwbGljYXRpb24tZGV2ZWxvcG1lbnQtdGVzdGluZw==";
-        } else if (jwtSecret.contains("dGhpcy1pcy1hLXNhbXBsZS01MTItYml0")) {
-            log.info("Application initialized with standard 512-bit signing secret. (For custom hardening, configure JWT_SECRET env var).");
-        } else {
-            log.info("Production custom JWT signing key verified and active.");
-        }
+        getSigningKey();
+        log.info("Custom JWT signing key validated and active.");
     }
 
     private SecretKey getSigningKey() {
-        try {
-            byte[] keyBytes = Decoders.BASE64.decode(jwtSecret);
-            return Keys.hmacShaKeyFor(keyBytes);
-        } catch (Exception ex) {
-            log.warn("Could not decode base64 JWT secret; using UTF-8 bytes: {}", ex.getMessage());
-            return Keys.hmacShaKeyFor(jwtSecret.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        if (jwtSecret == null || jwtSecret.isBlank()) {
+            throw new IllegalStateException("JWT_SECRET must be configured; refusing to start with an insecure default.");
         }
+
+        final byte[] keyBytes;
+        try {
+            keyBytes = Decoders.BASE64.decode(jwtSecret.trim());
+        } catch (RuntimeException ex) {
+            throw new IllegalStateException("JWT_SECRET must be a valid Base64-encoded 512-bit key.", ex);
+        }
+
+        if (keyBytes.length < 64) {
+            throw new IllegalStateException("JWT_SECRET must decode to at least 64 bytes for HS512.");
+        }
+
+        return Keys.hmacShaKeyFor(keyBytes);
     }
 
     public String generateToken(Authentication authentication) {

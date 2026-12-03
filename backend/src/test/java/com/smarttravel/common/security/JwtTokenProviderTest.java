@@ -5,6 +5,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.Base64;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -16,7 +18,7 @@ class JwtTokenProviderTest {
 
     private JwtTokenProvider jwtTokenProvider;
 
-    private static final String TEST_SECRET = "dGhpcy1pcy1hLXNhbXBsZS01MTItYml0LXNlY3JldC1rZXktZm9yLXVzZS13aXRoLWpqd3Qtc21hcnR0cmF2ZWwtYXBwbGljYXRpb24tZGV2ZWxvcG1lbnQtdGVzdGluZw==";
+    private static final String TEST_SECRET = Base64.getEncoder().encodeToString("A".repeat(64).getBytes(StandardCharsets.UTF_8));
     private static final long TEST_EXPIRATION = 3600000; // 1 hour
 
     @BeforeEach
@@ -24,6 +26,31 @@ class JwtTokenProviderTest {
         jwtTokenProvider = new JwtTokenProvider();
         ReflectionTestUtils.setField(jwtTokenProvider, "jwtSecret", TEST_SECRET);
         ReflectionTestUtils.setField(jwtTokenProvider, "jwtExpirationMs", TEST_EXPIRATION);
+    }
+
+    @Test
+    @DisplayName("Missing JWT secret must fail startup validation")
+    void testMissingSecretFailsValidation() {
+        JwtTokenProvider provider = new JwtTokenProvider();
+        ReflectionTestUtils.setField(provider, "jwtSecret", "");
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, provider::validateSecret);
+    }
+
+    @Test
+    @DisplayName("JWT secret shorter than 512 bits must fail validation")
+    void testShortSecretFailsValidation() {
+        JwtTokenProvider provider = new JwtTokenProvider();
+        ReflectionTestUtils.setField(provider, "jwtSecret",
+                Base64.getEncoder().encodeToString("too-short".getBytes(StandardCharsets.UTF_8)));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, provider::validateSecret);
+    }
+
+    @Test
+    @DisplayName("Malformed Base64 JWT secret must fail validation")
+    void testMalformedSecretFailsValidation() {
+        JwtTokenProvider provider = new JwtTokenProvider();
+        ReflectionTestUtils.setField(provider, "jwtSecret", "not-valid-base64!");
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, provider::validateSecret);
     }
 
     @Test
