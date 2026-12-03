@@ -347,7 +347,7 @@ export const BoardingPassPage: React.FC = () => {
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 bg-[#181A22] rounded-2xl border border-white/10">
             <div className="flex items-center gap-3 text-left">
               <div className="p-1.5 bg-white rounded-xl shrink-0 shadow-sm border border-slate-200">
-                <RealQRCode value={qrScannerUrl} size={76} includeMargin={false} />
+                <RealQRCode value={qrScannerUrl} size={128} />
               </div>
               <div className="space-y-0.5">
                 <span className="text-xs font-bold text-white flex items-center gap-1">
@@ -358,7 +358,7 @@ export const BoardingPassPage: React.FC = () => {
                   Scan with any phone camera to verify manifest
                 </span>
                 <Link
-                  to={`/verify-pass/${encodeURIComponent(passNumber)}?pnr=${encodeURIComponent(activePass.bookingReference || '')}&flight=${encodeURIComponent(activePass.flightNumber || '')}&pax=${encodeURIComponent(activePass.passengerName || '')}&seat=${encodeURIComponent(activePass.seatNumber || '')}`}
+                  to={`/verify-pass/${encodeURIComponent(activePass.verificationToken || passNumber)}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-400 hover:underline pt-0.5"
