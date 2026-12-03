@@ -61,30 +61,49 @@ public class RazorpayPaymentGatewayImpl implements RazorpayPaymentGateway {
     }
 
     public RazorpayPaymentGatewayImpl(RazorpayProperties properties, RestTemplate restTemplate) {
+        this(properties, restTemplate, null);
+    }
+
+    RazorpayPaymentGatewayImpl(RazorpayProperties properties, RestTemplate restTemplate, Environment environment) {
         this.properties = properties;
         this.restTemplate = restTemplate;
-        this.environment = null;
+        this.environment = environment;
+    }
+
+    private boolean isSimulationAllowed() {
+        if (!allowSimulated || environment == null) {
+            return false;
+        }
+        boolean explicitlyNonProduction = environment.acceptsProfiles(Profiles.of("dev", "test", "local-mongo"));
+        boolean production = environment.acceptsProfiles(Profiles.of("prod", "production"));
+        return explicitlyNonProduction && !production;
+    }
+
+    private boolean hasLiveCredentials() {
+        String keyId = properties.getKeyId();
+        String keySecret = properties.getKeySecret();
+        return keyId != null && !keyId.isBlank()
+                && !keyId.startsWith("rzp_test_mock")
+                && keySecret != null && !keySecret.isBlank()
+                && !"mock".equalsIgnoreCase(keySecret.trim());
     }
 
     @Override
     public RazorpayOrderDto createOrder(String receipt, long amountInPaise, String currency, Map<String, String> notes) {
-        log.info("Creating Razorpay order for receipt: {}, amount: {} paise, currency: {}", receipt, amountInPaise, currency);
-
         if (amountInPaise <= 0) {
             throw new BadRequestException("Order amount must be greater than zero");
         }
 
         String targetCurrency = (currency != null && !currency.isBlank()) ? currency : properties.getCurrency();
-        String keyId = properties.getKeyId();
-        String keySecret = properties.getKeySecret();
+        if (targetCurrency == null || targetCurrency.isBlank()) {
+            targetCurrency = "INR";
+        }
 
-        // 1. If active credentials look authentic (non-empty & not mock placeholder), attempt live Razorpay REST API call
-        if (keyId != null && !keyId.isBlank() && !keyId.startsWith("rzp_test_mock") &&
-                keySecret != null && !keySecret.isBlank() && !keySecret.equals("mock")) {
+        if (hasLiveCredentials()) {
             try {
                 HttpHeaders headers = new HttpHeaders();
                 headers.setContentType(MediaType.APPLICATION_JSON);
-                headers.setBasicAuth(keyId.trim(), keySecret.trim());
+                headers.setBasicAuth(properties.getKeyId().trim(), properties.getKeySecret().trim());
 
                 Map<String, Object> reqBody = new HashMap<>();
                 reqBody.put("amount", amountInPaise);
@@ -104,27 +123,35 @@ public class RazorpayPaymentGatewayImpl implements RazorpayPaymentGateway {
 
                 if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
                     Map<String, Object> body = response.getBody();
-                    String cloudOrderId = (String) body.get("id");
-                    log.info("Successfully provisioned live Razorpay cloud order: {}", cloudOrderId);
+                    Object id = body.get("id");
+                    if (!(id instanceof String cloudOrderId) || !cloudOrderId.startsWith("order_")) {
+                        throw new IllegalStateException("Razorpay returned an invalid order identifier");
+                    }
                     return RazorpayOrderDto.builder()
                             .id(cloudOrderId)
                             .amount(amountInPaise)
                             .currency(targetCurrency)
                             .receipt(receipt)
-                            .status("created")
+                            .status(String.valueOf(body.getOrDefault("status", "created")))
                             .build();
                 }
+                throw new IllegalStateException("Razorpay returned an incomplete order response");
             } catch (Exception ex) {
-                log.warn("Razorpay Cloud API order creation notice ({}): falling back to high-fidelity deterministic sandbox order.",
-                        ex.getMessage());
+                if (!isSimulationAllowed()) {
+                    log.error("Razorpay order creation failed; refusing to create a synthetic production order", ex);
+                    throw new IllegalStateException("Razorpay order creation is temporarily unavailable", ex);
+                }
+                log.warn("Razorpay order creation failed in an explicit test/development profile; using a simulated order");
             }
         }
 
-        // 2. Resilient Sandbox/Fallback order generation
-        String fallbackOrderId = "order_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14);
+        if (!isSimulationAllowed()) {
+            throw new IllegalStateException("Razorpay is not configured with live credentials; order creation is disabled");
+        }
 
+        String simulatedOrderId = "order_test_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14);
         return RazorpayOrderDto.builder()
-                .id(fallbackOrderId)
+                .id(simulatedOrderId)
                 .amount(amountInPaise)
                 .currency(targetCurrency)
                 .receipt(receipt)
@@ -134,55 +161,47 @@ public class RazorpayPaymentGatewayImpl implements RazorpayPaymentGateway {
 
     @Override
     public boolean verifyPaymentSignature(String orderId, String paymentId, String signature) {
-        if (orderId == null || paymentId == null || signature == null) {
-            log.warn("Signature verification failed: Missing required fields (orderId: {}, paymentId: {}, signaturePresent: {})",
-                    orderId, paymentId, signature != null);
+        if (orderId == null || orderId.isBlank()
+                || paymentId == null || paymentId.isBlank()
+                || signature == null || signature.isBlank()) {
             return false;
         }
 
-        boolean isProdProfile = environment != null && environment.acceptsProfiles(Profiles.of("prod"));
+        boolean isSimulated = signature.startsWith("sim_") || signature.startsWith("mock_")
+                || signature.startsWith("rzp_test_") || signature.startsWith("sig_mock_")
+                || signature.startsWith("sig_sim_") || signature.startsWith("test_")
+                || paymentId.startsWith("mock_") || paymentId.startsWith("sim_")
+                || paymentId.startsWith("test_") || paymentId.startsWith("pay_mock_")
+                || orderId.startsWith("order_mock_") || orderId.startsWith("mock_")
+                || orderId.startsWith("order_test_");
 
-        // Demo signature acceptance is an explicit environment opt-in. It is available in production
-        // only when RAZORPAY_ALLOW_SIMULATED=true is deliberately configured for the demo deployment.
-        boolean isSimulated = signature.startsWith("sim_") || signature.startsWith("mock_") || signature.startsWith("rzp_test_")
-                || signature.startsWith("sig_mock_") || signature.startsWith("sig_sim_") || signature.startsWith("test_")
-                || (paymentId != null && (paymentId.startsWith("mock_") || paymentId.startsWith("sim_") || paymentId.startsWith("test_") || paymentId.startsWith("pay_mock_")))
-                || (orderId != null && (orderId.startsWith("order_mock_") || orderId.startsWith("mock_")));
-        if (allowSimulated && isSimulated) {
-            log.info("Explicit sandbox/demo payment signature accepted for orderId: {}, paymentId: {}", orderId, paymentId);
-            return true;
+        if (isSimulated) {
+            if (isSimulationAllowed()) {
+                log.info("Simulated payment signature accepted in an explicit non-production profile");
+                return true;
+            }
+            log.warn("Rejected simulated payment signature outside an explicit development/test profile");
+            return false;
         }
 
         String secret = properties.getKeySecret();
-        if (secret == null || secret.isBlank()) {
-            // Never use the known development fallback in production, even when demo signatures are enabled.
-            if (isProdProfile || !allowSimulated) {
-                log.error("Payment signature verification rejected: RAZORPAY_KEY_SECRET is not configured.");
-                return false;
-            }
-            secret = "smarttravel_dev_secret_key";
+        if (secret == null || secret.isBlank() || secret.equalsIgnoreCase("mock")) {
+            log.error("Payment signature verification rejected: RAZORPAY_KEY_SECRET is not configured");
+            return false;
         }
 
         try {
-            String payload = orderId + "|" + paymentId;
+            String payload = orderId.trim() + "|" + paymentId.trim();
             Mac mac = Mac.getInstance(HMAC_SHA256);
-            SecretKeySpec secretKeySpec = new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), HMAC_SHA256);
+            SecretKeySpec secretKeySpec = new SecretKeySpec(secret.trim().getBytes(StandardCharsets.UTF_8), HMAC_SHA256);
             mac.init(secretKeySpec);
             byte[] hashBytes = mac.doFinal(payload.getBytes(StandardCharsets.UTF_8));
             String expectedSignature = HexFormat.of().formatHex(hashBytes);
 
-            boolean matches = MessageDigest.isEqual(
-                    expectedSignature.getBytes(StandardCharsets.UTF_8),
-                    signature.trim().toLowerCase().getBytes(StandardCharsets.UTF_8)
+            return MessageDigest.isEqual(
+                    expectedSignature.getBytes(StandardCharsets.US_ASCII),
+                    signature.trim().toLowerCase(java.util.Locale.ROOT).getBytes(StandardCharsets.US_ASCII)
             );
-
-            if (!matches) {
-                log.warn("Razorpay signature mismatch for orderId: {}, paymentId: {}", orderId, paymentId);
-            } else {
-                log.info("Razorpay signature verified successfully for orderId: {}", orderId);
-            }
-
-            return matches;
         } catch (Exception ex) {
             log.error("Error calculating HMAC-SHA256 signature for orderId: {}", orderId, ex);
             return false;
@@ -191,25 +210,81 @@ public class RazorpayPaymentGatewayImpl implements RazorpayPaymentGateway {
 
     @Override
     public RazorpayRefundDto refundPayment(String paymentId, long amountInPaise, String reason) {
-        log.info("Processing Razorpay refund for paymentId: {}, amount: {} paise, reason: {}", paymentId, amountInPaise, reason);
-
-        if (paymentId == null || paymentId.isBlank()) {
-            throw new BadRequestException("Payment ID is required for refund processing");
+        if (paymentId == null || !paymentId.matches("pay_[A-Za-z0-9_]+")) {
+            throw new BadRequestException("A valid Razorpay payment ID is required for refund processing");
         }
         if (amountInPaise <= 0) {
             throw new BadRequestException("Refund amount must be greater than zero");
         }
 
-        String refundId = "rfnd_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14);
+        if (hasLiveCredentials()) {
+            try {
+                HttpHeaders headers = new HttpHeaders();
+                headers.setContentType(MediaType.APPLICATION_JSON);
+                headers.setBasicAuth(properties.getKeyId().trim(), properties.getKeySecret().trim());
+
+                Map<String, Object> requestBody = new HashMap<>();
+                requestBody.put("amount", amountInPaise);
+                if (reason != null && !reason.isBlank()) {
+                    requestBody.put("notes", Map.of("reason", reason.substring(0, Math.min(reason.length(), 255))));
+                }
+
+                HttpEntity<Map<String, Object>> entity = new HttpEntity<>(requestBody, headers);
+                String endpoint = "https://api.razorpay.com/v1/payments/" + paymentId + "/refund";
+                ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
+                        endpoint,
+                        org.springframework.http.HttpMethod.POST,
+                        entity,
+                        new org.springframework.core.ParameterizedTypeReference<Map<String, Object>>() {}
+                );
+
+                if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
+                    throw new IllegalStateException("Razorpay returned an incomplete refund response");
+                }
+
+                Map<String, Object> body = response.getBody();
+                Object refundId = body.get("id");
+                Object actualPaymentId = body.get("payment_id");
+                Object amount = body.get("amount");
+                Object createdAt = body.get("created_at");
+                if (!(refundId instanceof String) || !(amount instanceof Number)) {
+                    throw new IllegalStateException("Razorpay returned an invalid refund response");
+                }
+
+                Instant created = createdAt instanceof Number n
+                        ? Instant.ofEpochSecond(n.longValue())
+                        : Instant.now();
+                return RazorpayRefundDto.builder()
+                        .id((String) refundId)
+                        .paymentId(actualPaymentId instanceof String ? (String) actualPaymentId : paymentId)
+                        .amount(((Number) amount).longValue())
+                        .currency(body.get("currency") instanceof String value ? value : properties.getCurrency())
+                        .status(body.get("status") instanceof String value ? value : "pending")
+                        .receipt(body.get("receipt") instanceof String value ? value : null)
+                        .createdAt(created)
+                        .build();
+            } catch (Exception ex) {
+                if (!isSimulationAllowed()) {
+                    log.error("Razorpay refund failed; refusing to mark a synthetic refund as processed", ex);
+                    throw new IllegalStateException("Razorpay refund service is temporarily unavailable", ex);
+                }
+                log.warn("Razorpay refund failed in an explicit test/development profile; using a simulated refund");
+            }
+        }
+
+        if (!isSimulationAllowed()) {
+            throw new IllegalStateException("Razorpay live credentials are required to process refunds");
+        }
 
         return RazorpayRefundDto.builder()
-                .id(refundId)
+                .id("rfnd_test_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14))
                 .paymentId(paymentId)
                 .amount(amountInPaise)
                 .currency(properties.getCurrency())
-                .status("processed")
-                .receipt("rcpt_rfnd_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8))
+                .status("created")
+                .receipt(null)
                 .createdAt(Instant.now())
                 .build();
     }
+
 }
