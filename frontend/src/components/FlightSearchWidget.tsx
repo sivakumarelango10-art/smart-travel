@@ -482,16 +482,6 @@ export const FlightSearchWidget: React.FC<FlightSearchWidgetProps> = ({
                   value={returnDate}
                   min={addDaysToDate(departureDate, 1)}
                   onChange={(e) => setReturnDate(e.target.value)}
-                  onClick={(e) => {
-                    const input = e.currentTarget;
-                    try {
-                      if (typeof input.showPicker === 'function') {
-                        input.showPicker();
-                      }
-                    } catch {
-                      // The native input remains keyboard- and touch-accessible as a fallback.
-                    }
-                  }}
                   className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 [appearance:none]"
                   aria-label="Return Date"
                   required
