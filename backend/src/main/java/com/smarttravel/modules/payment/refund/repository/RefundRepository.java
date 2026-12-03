@@ -18,6 +18,8 @@ public interface RefundRepository extends MongoRepository<Refund, String> {
 
     Optional<Refund> findByRefundNumber(String refundNumber);
 
+    Optional<Refund> findByGatewayRefundId(String gatewayRefundId);
+
     List<Refund> findByPaymentId(String paymentId);
 
     List<Refund> findByBookingId(String bookingId);
