@@ -25,6 +25,8 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Payment Webhook", description = "Server-to-server endpoint for Razorpay asynchronous payment events")
 public class PaymentWebhookController {
 
+    private static final int MAX_WEBHOOK_BODY_BYTES = 1024 * 1024;
+
     private final PaymentWebhookService paymentWebhookService;
 
     public PaymentWebhookController(PaymentWebhookService paymentWebhookService) {
@@ -45,6 +47,16 @@ public class PaymentWebhookController {
             @Parameter(description = "HMAC-SHA256 signature header computed with webhook secret", required = true)
             @RequestHeader(value = "X-Razorpay-Signature", required = false) String signatureHeader,
             @RequestHeader(value = "X-Razorpay-Event-Id", required = false) String eventIdHeader) {
+
+        if (rawPayloadBytes == null || rawPayloadBytes.length == 0
+                || rawPayloadBytes.length > MAX_WEBHOOK_BODY_BYTES) {
+            return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+                    .body(ApiResponse.<PaymentWebhookEvent>builder()
+                            .success(false)
+                            .message("Webhook payload is empty or exceeds the 1 MB limit")
+                            .data(null)
+                            .build());
+        }
 
         PaymentWebhookEvent processedEvent =
                 paymentWebhookService.handleWebhook(rawPayloadBytes, signatureHeader, eventIdHeader);
