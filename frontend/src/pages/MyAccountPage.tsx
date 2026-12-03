@@ -35,6 +35,7 @@ import { useAuth } from '../context/AuthContext';
 import { UserPreferences } from '../types/auth';
 import { pushNotificationService, PlatformInfo } from '../services/pushNotificationService';
 import { RecommendationsSection } from '../components/RecommendationsSection';
+import { GoogleSignInButton } from '../components/GoogleSignInButton';
 
 export const MyAccountPage: React.FC = () => {
   const navigate = useNavigate();
@@ -93,6 +94,7 @@ export const MyAccountPage: React.FC = () => {
   // Delete modal state
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
+  const [deleteGoogleCredential, setDeleteGoogleCredential] = useState('');
   const [deleteReason, setDeleteReason] = useState('No longer using the service');
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -263,11 +265,22 @@ export const MyAccountPage: React.FC = () => {
   };
 
   const handleDeleteAccount = async () => {
+    const isGoogleOnlyAccount = user?.authProvider === 'GOOGLE';
+    if (isGoogleOnlyAccount && !deleteGoogleCredential) {
+      setDeleteError('Please confirm your identity with the Google account linked to this profile.');
+      return;
+    }
+    if (!isGoogleOnlyAccount && !deletePassword) {
+      setDeleteError('Enter your current password to delete this account.');
+      return;
+    }
+
     try {
       setDeleteLoading(true);
       setDeleteError(null);
       await deleteAccount({
-        password: deletePassword || undefined,
+        password: isGoogleOnlyAccount ? undefined : deletePassword,
+        googleCredential: isGoogleOnlyAccount ? deleteGoogleCredential : undefined,
         reason: deleteReason,
       });
       setShowDeleteModal(false);
@@ -1126,22 +1139,49 @@ export const MyAccountPage: React.FC = () => {
                 />
               </div>
 
-              <div className="space-y-1">
-                <label className="font-bold text-slate-300">Enter Password to Confirm</label>
-                <input
-                  type="password"
-                  value={deletePassword}
-                  onChange={(e) => setDeletePassword(e.target.value)}
-                  placeholder="••••••••••••"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-rose-500"
-                />
-              </div>
+              {user?.authProvider === 'GOOGLE' ? (
+                <div className="space-y-2">
+                  <label className="font-bold text-slate-300">Confirm with your linked Google account</label>
+                  <p className="text-[11px] text-slate-400">
+                    Complete a fresh Google sign-in for the same account before deletion.
+                  </p>
+                  <GoogleSignInButton
+                    text="continue_with"
+                    disabled={deleteLoading}
+                    onSuccess={(credential) => {
+                      setDeleteGoogleCredential(credential);
+                      setDeleteError(null);
+                    }}
+                    onError={setDeleteError}
+                  />
+                  {deleteGoogleCredential && (
+                    <p className="text-[11px] text-emerald-400">Google identity confirmed. Continue to delete your account.</p>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-300">Enter Current Password to Confirm</label>
+                  <input
+                    type="password"
+                    value={deletePassword}
+                    onChange={(e) => setDeletePassword(e.target.value)}
+                    placeholder="••••••••••••"
+                    autoComplete="current-password"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-rose-500"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => setShowDeleteModal(false)}
+                onClick={() => {
+                  setShowDeleteModal(false);
+                  setDeletePassword('');
+                  setDeleteGoogleCredential('');
+                  setDeleteError(null);
+                }}
                 className="flex-1 py-3 rounded-xl bg-slate-800 hover:bg-slate-750 text-slate-300 hover:text-white text-xs font-bold transition border border-slate-700 cursor-pointer"
               >
                 Cancel
