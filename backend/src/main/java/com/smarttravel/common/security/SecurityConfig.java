@@ -192,7 +192,9 @@ public class SecurityConfig {
                         ).permitAll()
                         // Public Boarding Pass Scanner Verification (GET only)
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
-                                "/v1/boarding-passes/verify", "/api/v1/boarding-passes/verify"
+                                "/v1/boarding-passes/verify", "/api/v1/boarding-passes/verify",
+                                "/v1/hotels/bookings/verify/**", "/api/v1/hotels/bookings/verify/**",
+                                "/v1/tickets/verify/**", "/api/v1/tickets/verify/**"
                         ).permitAll()
                         // Public AI Assistant Travel Insights (GET endpoints)
                         .requestMatchers(org.springframework.http.HttpMethod.GET,

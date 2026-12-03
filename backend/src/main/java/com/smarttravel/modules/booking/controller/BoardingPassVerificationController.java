@@ -7,11 +7,12 @@ import com.smarttravel.modules.booking.model.Booking;
 import com.smarttravel.modules.booking.model.BookingStatus;
 import com.smarttravel.modules.booking.repository.BoardingPassRepository;
 import com.smarttravel.modules.booking.repository.BookingRepository;
+import com.smarttravel.modules.payment.model.PaymentStatus;
+import com.smarttravel.modules.payment.repository.PaymentRepository;
+import com.smarttravel.modules.ticket.model.Ticket;
+import com.smarttravel.modules.ticket.model.TicketStatus;
+import com.smarttravel.modules.ticket.repository.TicketRepository;
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.Parameter;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -20,106 +21,88 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Optional;
 
-/**
- * Controller for validating and verifying Boarding Pass QR/Barcodes at airport gates and security points.
- */
+/** Public SmartTravel record verification for scanned boarding-pass QR codes. */
 @RestController
 @RequestMapping({"/api/v1/boarding-passes", "/v1/boarding-passes"})
-@Tag(name = "Boarding Pass Verification", description = "Scanner validation endpoint for 2D QR and Barcode128 tokens")
 public class BoardingPassVerificationController {
-
-    private static final Logger log = LoggerFactory.getLogger(BoardingPassVerificationController.class);
-
     private final BoardingPassRepository boardingPassRepository;
     private final BookingRepository bookingRepository;
+    private final TicketRepository ticketRepository;
+    private final PaymentRepository paymentRepository;
 
     public BoardingPassVerificationController(BoardingPassRepository boardingPassRepository,
-                                            BookingRepository bookingRepository) {
+                                               BookingRepository bookingRepository,
+                                               TicketRepository ticketRepository,
+                                               PaymentRepository paymentRepository) {
         this.boardingPassRepository = boardingPassRepository;
         this.bookingRepository = bookingRepository;
+        this.ticketRepository = ticketRepository;
+        this.paymentRepository = paymentRepository;
     }
 
     @GetMapping("/verify")
-    @Operation(
-            summary = "Verify Boarding Pass QR Code / Barcode",
-            description = "Validates an airport gate scanner payload or token string, verifying flight status and passenger clearance."
-    )
+    @Operation(summary = "Verify a SmartTravel boarding pass",
+            description = "Checks the exact pass token against the stored pass, confirmed booking, issued ticket, and verified payment.")
     public ResponseEntity<ApiResponse<BoardingPassVerificationResponse>> verifyBoardingPass(
-            @Parameter(description = "Barcode / QR Token String", example = "BP-ST8K4P2Q-10F")
             @RequestParam("token") String rawToken) {
-
-        log.info("Verifying boarding pass barcode payload: {}", rawToken);
-
-        if (rawToken == null || rawToken.trim().isEmpty()) {
+        if (rawToken == null || rawToken.isBlank()) {
             return ResponseEntity.badRequest().body(ApiResponse.<BoardingPassVerificationResponse>builder()
-                    .success(false)
-                    .message("Token is required for verification")
-                    .build());
+                    .success(false).message("Token is required for verification").build());
         }
 
-        // Parse token if structured: STBP|BP-NUM|PNR|FLIGHT|SEAT|PAX
-        String cleanToken = rawToken.trim();
-        String passNumber = cleanToken;
-        String bookingRef = null;
-
-        if (cleanToken.startsWith("STBP|")) {
-            String[] parts = cleanToken.split("\\|");
-            if (parts.length >= 2) {
-                passNumber = parts[1];
-            }
-            if (parts.length >= 3) {
-                bookingRef = parts[2];
-            }
+        String token = rawToken.trim();
+        // Legacy PDF417/STBP payloads are supported only by their exact pass number.
+        if (token.startsWith("STBP|")) {
+            String[] parts = token.split("\\|");
+            token = parts.length > 1 ? parts[1] : "";
         }
 
-        // Locate boarding pass in database
-        Optional<BoardingPass> passOpt = boardingPassRepository.findByBoardingPassNumber(passNumber);
-
-        if (passOpt.isEmpty() && bookingRef != null) {
-            passOpt = boardingPassRepository.findByBookingReference(bookingRef).stream().findFirst();
+        Optional<BoardingPass> pass = boardingPassRepository.findByVerificationToken(token);
+        if (pass.isEmpty()) {
+            // Backward compatibility for older passes; never fall back to a booking reference.
+            pass = boardingPassRepository.findByBoardingPassNumber(token);
+        }
+        if (pass.isEmpty()) {
+            return rejected("Unknown boarding-pass token", "REJECTED");
         }
 
-        if (passOpt.isEmpty()) {
+        BoardingPass bp = pass.get();
+        Booking booking = bp.getBookingId() == null ? null
+                : bookingRepository.findById(bp.getBookingId()).orElse(null);
+        Ticket ticket = bp.getBookingId() == null ? null
+                : ticketRepository.findFirstByBookingId(bp.getBookingId()).orElse(null);
+        boolean paymentVerified = bp.getBookingId() != null
+                && paymentRepository.findByBookingId(bp.getBookingId()).stream()
+                .anyMatch(p -> p.getPaymentStatus() == PaymentStatus.VERIFIED);
+
+        String invalidReason = null;
+        String status = "REJECTED";
+        if (booking == null) {
+            invalidReason = "The linked booking could not be found.";
+            status = "NOT_FOUND";
+        } else if (booking.getStatus() != BookingStatus.CONFIRMED) {
+            invalidReason = "The linked booking is not confirmed (" + booking.getStatus() + ").";
+            status = booking.getStatus().name();
+        } else if (ticket == null || ticket.getStatus() != TicketStatus.ISSUED) {
+            invalidReason = "There is no currently issued e-ticket for this booking.";
+            status = ticket == null ? "TICKET_NOT_FOUND" : ticket.getStatus().name();
+        } else if (!paymentVerified) {
+            invalidReason = "No verified payment record is linked to this booking.";
+            status = "PAYMENT_NOT_VERIFIED";
+        }
+
+        if (invalidReason != null) {
             return ResponseEntity.ok(ApiResponse.success("Boarding pass validation result",
                     BoardingPassVerificationResponse.builder()
-                            .valid(false)
-                            .message("Invalid or unrecognized boarding pass token")
-                            .status("REJECTED")
-                            .build()));
-        }
-
-        BoardingPass bp = passOpt.get();
-
-        // Validate booking status
-        boolean bookingConfirmed = true;
-        String invalidStatus = "CANCELLED";
-        if (bp.getBookingId() != null) {
-            Optional<Booking> bookingOpt = bookingRepository.findById(bp.getBookingId());
-            if (bookingOpt.isPresent()) {
-                Booking b = bookingOpt.get();
-                if (b.getStatus() == BookingStatus.CANCELLED || b.getStatus() == BookingStatus.EXPIRED) {
-                    bookingConfirmed = false;
-                    invalidStatus = b.getStatus().name();
-                }
-            }
-        }
-
-        if (!bookingConfirmed) {
-            return ResponseEntity.ok(ApiResponse.success("Boarding pass validation result",
-                    BoardingPassVerificationResponse.builder()
-                            .valid(false)
-                            .message("Booking is cancelled or invalid for boarding")
+                            .valid(false).message(invalidReason)
                             .boardingPassNumber(bp.getBoardingPassNumber())
                             .bookingReference(bp.getBookingReference())
-                            .passengerName(bp.getPassengerName())
-                            .flightNumber(bp.getFlightNumber())
-                            .status(invalidStatus)
-                            .build()));
+                            .flightNumber(bp.getFlightNumber()).status(status).build()));
         }
 
         BoardingPassVerificationResponse response = BoardingPassVerificationResponse.builder()
                 .valid(true)
-                .message("Boarding pass is authentic and clear for gate entry")
+                .message("Boarding-pass record and payment are verified in SmartTravel. This is not an airline or airport security clearance.")
                 .boardingPassNumber(bp.getBoardingPassNumber())
                 .bookingReference(bp.getBookingReference())
                 .passengerName(bp.getPassengerName())
@@ -136,7 +119,11 @@ public class BoardingPassVerificationController {
                 .boardingGroup(bp.getBoardingGroup())
                 .status("VERIFIED")
                 .build();
+        return ResponseEntity.ok(ApiResponse.success("Boarding pass verified in SmartTravel", response));
+    }
 
-        return ResponseEntity.ok(ApiResponse.success("Boarding pass verified successfully", response));
+    private ResponseEntity<ApiResponse<BoardingPassVerificationResponse>> rejected(String message, String status) {
+        return ResponseEntity.ok(ApiResponse.success("Boarding pass validation result",
+                BoardingPassVerificationResponse.builder().valid(false).message(message).status(status).build()));
     }
 }

@@ -20,6 +20,8 @@ public interface HotelBookingRepository extends MongoRepository<HotelBooking, St
 
     Optional<HotelBooking> findByBookingReference(String bookingReference);
 
+    Optional<HotelBooking> findByVerificationToken(String verificationToken);
+
     boolean existsByBookingReference(String bookingReference);
 
     long countByUserId(String userId);
