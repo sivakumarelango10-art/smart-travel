@@ -216,6 +216,52 @@ public class RefundServiceImpl implements RefundService {
     }
 
     @Override
+    @Transactional
+    public synchronized RefundResponse applyGatewayRefundStatus(String gatewayRefundId, String gatewayStatus) {
+        if (gatewayRefundId == null || gatewayRefundId.isBlank()) {
+            throw new BadRequestException("Gateway refund ID is required");
+        }
+
+        Refund refund = refundRepository.findByGatewayRefundId(gatewayRefundId.trim())
+                .orElseThrow(() -> new ResourceNotFoundException("Refund", "gatewayRefundId", gatewayRefundId));
+
+        String status = gatewayStatus != null
+                ? gatewayStatus.trim().toLowerCase(java.util.Locale.ROOT)
+                : "";
+
+        if (refund.getStatus() == RefundStatus.COMPLETED || refund.getStatus() == RefundStatus.FAILED) {
+            // Provider webhook delivery is at-least-once; never regress an already terminal record.
+            return toDto(refund);
+        }
+
+        if ("pending".equals(status)) {
+            return toDto(refund);
+        }
+
+        if ("processed".equals(status)) {
+            refundStateMachine.validateTransition(refund.getStatus(), RefundStatus.COMPLETED);
+            refund.setStatus(RefundStatus.COMPLETED);
+            refund.setFailureReason(null);
+            refund.setCompletedAt(Instant.now());
+            refund = refundRepository.save(refund);
+
+            bookingRepository.findById(refund.getBookingId())
+                    .ifPresent(booking -> sendRefundNotification(refund, booking));
+            return toDto(refund);
+        }
+
+        if ("failed".equals(status)) {
+            refundStateMachine.validateTransition(refund.getStatus(), RefundStatus.FAILED);
+            refund.setStatus(RefundStatus.FAILED);
+            refund.setFailureReason("Razorpay reports that the refund failed.");
+            refund.setCompletedAt(Instant.now());
+            return toDto(refundRepository.save(refund));
+        }
+
+        throw new BadRequestException("Unsupported Razorpay refund status");
+    }
+
+    @Override
     public List<RefundResponse> processDisruptionRefundsForFlight(String flightId, RefundReason reason, String initiatedBy) {
         log.info("Processing disruption auto-refunds for flight ID: {} (Reason: {})", flightId, reason);
 
