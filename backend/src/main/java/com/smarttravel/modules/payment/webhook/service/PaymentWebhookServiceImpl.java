@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smarttravel.common.exception.BadRequestException;
 import com.smarttravel.modules.payment.service.PaymentReconciliationService;
+import com.smarttravel.modules.payment.model.Payment;
 import com.smarttravel.modules.payment.webhook.RazorpayWebhookVerifier;
 import com.smarttravel.modules.payment.webhook.model.PaymentWebhookEvent;
 import com.smarttravel.modules.payment.webhook.model.WebhookProcessingStatus;
@@ -27,7 +28,6 @@ public class PaymentWebhookServiceImpl implements PaymentWebhookService {
 
     private static final Set<String> SUCCESS_EVENTS = Set.of(
             "payment.captured",
-            "payment.authorized",
             "order.paid"
     );
 
@@ -130,11 +130,35 @@ public class PaymentWebhookServiceImpl implements PaymentWebhookService {
         // 6. Dispatch based on event type
         try {
             if (SUCCESS_EVENTS.contains(eventType)) {
-                reconciliationService.reconcilePaymentSuccess(razorpayOrderId, razorpayPaymentId, amount, currency, eventType);
+                if (razorpayOrderId == null || razorpayOrderId.isBlank()
+                        || razorpayPaymentId == null || razorpayPaymentId.isBlank()
+                        || amount <= 0 || currency == null || currency.isBlank()) {
+                    throw new IllegalStateException("Successful payment webhook is missing mandatory order, payment, amount or currency data");
+                }
+
+                Payment reconciled = reconciliationService.reconcilePaymentSuccess(
+                        razorpayOrderId, razorpayPaymentId, amount, currency, eventType);
+                if (reconciled == null) {
+                    throw new IllegalStateException("No internal payment order matches the Razorpay webhook");
+                }
+                if (reconciled.getFailureReason() != null && !reconciled.getFailureReason().isBlank()) {
+                    throw new IllegalStateException("Payment reconciliation rejected the webhook: " + reconciled.getFailureReason());
+                }
+                if (reconciled.getPaymentStatus() != com.smarttravel.modules.payment.model.PaymentStatus.VERIFIED) {
+                    throw new IllegalStateException("Payment was not moved to VERIFIED during webhook reconciliation");
+                }
                 auditEvent.setProcessingStatus(WebhookProcessingStatus.PROCESSED);
                 auditEvent.setProcessedAt(Instant.now());
             } else if (FAILURE_EVENTS.contains(eventType)) {
-                reconciliationService.reconcilePaymentFailure(razorpayOrderId, razorpayPaymentId, errorDescription);
+                if ((razorpayOrderId == null || razorpayOrderId.isBlank())
+                        && (razorpayPaymentId == null || razorpayPaymentId.isBlank())) {
+                    throw new IllegalStateException("Failed payment webhook is missing order and payment identifiers");
+                }
+                Payment reconciled = reconciliationService.reconcilePaymentFailure(
+                        razorpayOrderId, razorpayPaymentId, errorDescription);
+                if (reconciled == null) {
+                    throw new IllegalStateException("No internal payment record matches the failed payment webhook");
+                }
                 auditEvent.setProcessingStatus(WebhookProcessingStatus.PROCESSED);
                 auditEvent.setProcessedAt(Instant.now());
             } else {
