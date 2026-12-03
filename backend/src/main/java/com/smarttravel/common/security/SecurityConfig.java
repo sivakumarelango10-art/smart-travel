@@ -199,10 +199,6 @@ public class SecurityConfig {
                                 "/v1/hotels/bookings/verify/**", "/api/v1/hotels/bookings/verify/**",
                                 "/v1/tickets/verify/**", "/api/v1/tickets/verify/**"
                         ).permitAll()
-                        // Public AI Assistant Travel Insights (GET endpoints)
-                        .requestMatchers(org.springframework.http.HttpMethod.GET,
-                                "/v1/ai/**", "/api/v1/ai/**", "/api/ai/**"
-                        ).permitAll()
                         // Public Web Push public key
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
                                 "/v1/notifications/push/public-key", "/api/v1/notifications/push/public-key"
