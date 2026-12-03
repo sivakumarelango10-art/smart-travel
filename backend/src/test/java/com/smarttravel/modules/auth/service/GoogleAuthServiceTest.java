@@ -89,7 +89,6 @@ class GoogleAuthServiceTest {
                 .build();
 
         when(userRepository.findByGoogleSubject(GOOGLE_SUB)).thenReturn(Optional.of(existingUser));
-        when(userRepository.save(any(User.class))).thenReturn(existingUser);
         when(jwtTokenProvider.generateTokenFromUserIdAndEmail(eq("usr_existing_123"), eq(GOOGLE_EMAIL), anyList(), anyBoolean()))
                 .thenReturn("mock-jwt-access-token");
         when(jwtTokenProvider.getJwtExpirationMs(anyBoolean())).thenReturn(86400000L);
