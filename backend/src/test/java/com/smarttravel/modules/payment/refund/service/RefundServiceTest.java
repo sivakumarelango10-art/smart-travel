@@ -28,6 +28,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.math.BigDecimal;
 
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -64,6 +65,7 @@ class RefundServiceTest {
 
     private Payment testPayment;
     private Booking testBooking;
+    private final AtomicReference<Refund> savedRefund = new AtomicReference<>();
 
     @BeforeEach
     void setUp() {
@@ -105,7 +107,7 @@ class RefundServiceTest {
             if (r.getId() == null) r.setId("rfnd-1");
             return r;
         });
-        when(razorpayPaymentGateway.refundPayment("pay_rzp_123", 519000L, "FLIGHT_CANCELLED"))
+        when(razorpayPaymentGateway.refundPayment(eq("pay_rzp_123"), eq(519000L), eq("FLIGHT_CANCELLED"), anyString()))
                 .thenReturn(RazorpayRefundDto.builder().id("rfnd_gw_999").amount(519000L).status("processed").build());
 
         RefundResponse res = refundService.processRefund("pay-1", new RefundProcessRequest(RefundReason.FLIGHT_CANCELLED, "Flight cancelled"), "admin@smarttravel.com");
@@ -115,6 +117,115 @@ class RefundServiceTest {
         assertThat(res.getGatewayRefundId()).isEqualTo("rfnd_gw_999");
         assertThat(res.getAmount()).isEqualByComparingTo(BigDecimal.valueOf(5190.00));
 
+        verify(notificationService).sendNotification(any());
+    }
+
+    @Test
+    @DisplayName("Pending provider refund stays PROCESSING and is not reported as completed")
+    void pendingProviderRefundRemainsProcessing() {
+        RefundEligibilityResponse eligibility = RefundEligibilityResponse.builder()
+                .paymentId("pay-1")
+                .bookingId("book-1")
+                .eligible(true)
+                .refundableAmount(BigDecimal.valueOf(5190.00))
+                .refundableAmountPaise(519000L)
+                .build();
+        when(paymentRepository.findById("pay-1")).thenReturn(Optional.of(testPayment));
+        when(bookingRepository.findById("book-1")).thenReturn(Optional.of(testBooking));
+        when(refundEligibilityService.checkPaymentRefundEligibility("pay-1", RefundReason.FLIGHT_CANCELLED))
+                .thenReturn(eligibility);
+        when(refundRepository.save(any(Refund.class))).thenAnswer(i -> {
+            Refund r = i.getArgument(0);
+            if (r.getId() == null) r.setId("rfnd-pending-1");
+            return r;
+        });
+        when(razorpayPaymentGateway.refundPayment(
+                eq("pay_rzp_123"), eq(519000L), eq("FLIGHT_CANCELLED"), anyString()
+        )).thenReturn(RazorpayRefundDto.builder()
+                .id("rfnd_gw_pending")
+                .paymentId("pay_rzp_123")
+                .amount(519000L)
+                .status("pending")
+                .build());
+
+        RefundResponse res = refundService.processRefund(
+                "pay-1",
+                new RefundProcessRequest(RefundReason.FLIGHT_CANCELLED, "Flight cancelled"),
+                "admin@smarttravel.com"
+        );
+
+        assertThat(res.getStatus()).isEqualTo(RefundStatus.PROCESSING);
+        assertThat(res.getGatewayRefundId()).isEqualTo("rfnd_gw_pending");
+        verify(notificationService, never()).sendNotification(any());
+    }
+
+    @Test
+    @DisplayName("Uncertain provider response keeps original refund and reuses the same idempotency key")
+    void uncertainRefundRetryReusesPersistedIdempotencyKey() {
+        RefundEligibilityResponse eligible = RefundEligibilityResponse.builder()
+                .paymentId("pay-1")
+                .bookingId("book-1")
+                .eligible(true)
+                .refundableAmount(BigDecimal.valueOf(5190.00))
+                .refundableAmountPaise(519000L)
+                .build();
+        RefundEligibilityResponse inProgress = RefundEligibilityResponse.builder()
+                .paymentId("pay-1")
+                .bookingId("book-1")
+                .eligible(false)
+                .alreadyRefunded(true)
+                .existingRefundId("rfnd-retry-1")
+                .reason("Refund already initiated")
+                .build();
+
+        when(paymentRepository.findById("pay-1")).thenReturn(Optional.of(testPayment));
+        when(bookingRepository.findById("book-1")).thenReturn(Optional.of(testBooking));
+        when(refundEligibilityService.checkPaymentRefundEligibility("pay-1", RefundReason.FLIGHT_CANCELLED))
+                .thenReturn(eligible, inProgress);
+        when(refundRepository.save(any(Refund.class))).thenAnswer(i -> {
+            Refund r = i.getArgument(0);
+            r.setId("rfnd-retry-1");
+            return r;
+        });
+        when(refundRepository.findById("rfnd-retry-1")).thenAnswer(i -> {
+            // Return the same saved PROCESSING refund on retry.
+            return refundRepository.findFirstByPaymentIdOrderByCreatedAtDesc("pay-1");
+        });
+        when(refundRepository.findFirstByPaymentIdOrderByCreatedAtDesc("pay-1")).thenAnswer(i -> {
+            return Optional.ofNullable(savedRefund.get());
+        });
+        org.mockito.ArgumentCaptor<String> idempotencyKey = org.mockito.ArgumentCaptor.forClass(String.class);
+        when(razorpayPaymentGateway.refundPayment(
+                eq("pay_rzp_123"), eq(519000L), eq("FLIGHT_CANCELLED"), anyString()
+        )).thenThrow(new RuntimeException("network timeout"))
+         .thenReturn(RazorpayRefundDto.builder()
+                .id("rfnd_gw_retry")
+                .paymentId("pay_rzp_123")
+                .amount(519000L)
+                .status("processed")
+                .build());
+
+        RefundResponse first = refundService.processRefund(
+                "pay-1",
+                new RefundProcessRequest(RefundReason.FLIGHT_CANCELLED, "Flight cancelled"),
+                "admin@smarttravel.com"
+        );
+        assertThat(first.getStatus()).isEqualTo(RefundStatus.PROCESSING);
+
+        Refund persisted = refundRepository.findFirstByPaymentIdOrderByCreatedAtDesc("pay-1").orElseThrow();
+        savedRefund.set(persisted);
+        when(refundRepository.findById("rfnd-retry-1")).thenReturn(Optional.of(persisted));
+
+        RefundResponse second = refundService.processRefund(
+                "pay-1",
+                new RefundProcessRequest(RefundReason.FLIGHT_CANCELLED, "Flight cancelled"),
+                "admin@smarttravel.com"
+        );
+        verify(razorpayPaymentGateway, times(2)).refundPayment(
+                eq("pay_rzp_123"), eq(519000L), eq("FLIGHT_CANCELLED"), idempotencyKey.capture()
+        );
+        assertThat(idempotencyKey.getAllValues()).hasSize(2).containsOnly(persisted.getRefundNumber());
+        assertThat(second.getStatus()).isEqualTo(RefundStatus.COMPLETED);
         verify(notificationService).sendNotification(any());
     }
 
