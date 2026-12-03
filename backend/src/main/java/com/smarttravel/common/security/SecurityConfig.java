@@ -249,6 +249,8 @@ public class SecurityConfig {
                 .toList();
 
         configuration.setAllowedOrigins(origins);
+        // Production origins must be explicitly listed in CORS_ALLOWED_ORIGINS.
+        // Only localhost patterns are retained as a convenience for local development.
         configuration.setAllowedOriginPatterns(List.of(
                 "http://localhost:*"
         ));
