@@ -75,8 +75,8 @@ class Requirement3BoundaryTest {
     @Test
     @DisplayName("[B2] 7 days + 1 hour before departure → 100% refund (above threshold)")
     void sevenDaysPlus1Hour_fullRefund() {
-        Instant departure = Instant.now().plus(169, ChronoUnit.HOURS); // 169h > 168h
-        Instant cancelledAt = Instant.now();
+        Instant departure = CANCELLED_AT.plus(169, ChronoUnit.HOURS); // 169h > 168h
+        Instant cancelledAt = CANCELLED_AT;
 
         long paise = policy.calculateRefundAmountPaise(AMOUNT_PAISE, departure, cancelledAt);
         String label = policy.getRefundPercentageLabel(departure, cancelledAt);
@@ -88,8 +88,8 @@ class Requirement3BoundaryTest {
     @Test
     @DisplayName("[B3] 7 days - 1 hour before departure → 50% refund (just below full threshold)")
     void sevenDaysMinus1Hour_halfRefund() {
-        Instant departure = Instant.now().plus(167, ChronoUnit.HOURS); // 167h < 168h
-        Instant cancelledAt = Instant.now();
+        Instant departure = CANCELLED_AT.plus(167, ChronoUnit.HOURS); // 167h < 168h
+        Instant cancelledAt = CANCELLED_AT;
 
         long paise = policy.calculateRefundAmountPaise(AMOUNT_PAISE, departure, cancelledAt);
         String label = policy.getRefundPercentageLabel(departure, cancelledAt);
@@ -105,8 +105,8 @@ class Requirement3BoundaryTest {
     @Test
     @DisplayName("[B4] Exactly 24 hours before departure → 50% refund (boundary: >=24h is partial)")
     void exactly24HoursBeforeDeparture_halfRefund() {
-        Instant departure = Instant.now().plus(24, ChronoUnit.HOURS);
-        Instant cancelledAt = Instant.now();
+        Instant departure = CANCELLED_AT.plus(24, ChronoUnit.HOURS);
+        Instant cancelledAt = CANCELLED_AT;
 
         long paise = policy.calculateRefundAmountPaise(AMOUNT_PAISE, departure, cancelledAt);
         String label = policy.getRefundPercentageLabel(departure, cancelledAt);
@@ -119,8 +119,8 @@ class Requirement3BoundaryTest {
     @Test
     @DisplayName("[B5] 24 hours + 1 second before departure → 50% refund (just above 24h boundary)")
     void twentyFourHoursPlus1Second_halfRefund() {
-        Instant departure = Instant.now().plus(24, ChronoUnit.HOURS).plusSeconds(1);
-        Instant cancelledAt = Instant.now();
+        Instant departure = CANCELLED_AT.plus(24, ChronoUnit.HOURS).plusSeconds(1);
+        Instant cancelledAt = CANCELLED_AT;
 
         long paise = policy.calculateRefundAmountPaise(AMOUNT_PAISE, departure, cancelledAt);
         // toHours truncates → 24h+1s = 24h → >=24 → 50%
@@ -131,8 +131,8 @@ class Requirement3BoundaryTest {
     @Test
     @DisplayName("[B6] 23 hours before departure → 0% refund (below 24h threshold)")
     void twentyThreeHoursBeforeDeparture_noRefund() {
-        Instant departure = Instant.now().plus(23, ChronoUnit.HOURS);
-        Instant cancelledAt = Instant.now();
+        Instant departure = CANCELLED_AT.plus(23, ChronoUnit.HOURS);
+        Instant cancelledAt = CANCELLED_AT;
 
         long paise = policy.calculateRefundAmountPaise(AMOUNT_PAISE, departure, cancelledAt);
         String label = policy.getRefundPercentageLabel(departure, cancelledAt);
@@ -145,8 +145,8 @@ class Requirement3BoundaryTest {
     @DisplayName("[B7] 24 hours - 1 second before departure → 0% refund")
     void twentyFourHoursMinus1Second_noRefund() {
         // 23h59m59s → toHours = 23 → NOT >= 24 → 0%
-        Instant departure = Instant.now().plus(24, ChronoUnit.HOURS).minusSeconds(1);
-        Instant cancelledAt = Instant.now();
+        Instant departure = CANCELLED_AT.plus(24, ChronoUnit.HOURS).minusSeconds(1);
+        Instant cancelledAt = CANCELLED_AT;
 
         long paise = policy.calculateRefundAmountPaise(AMOUNT_PAISE, departure, cancelledAt);
         assertThat(paise).isEqualTo(0L);
@@ -160,8 +160,8 @@ class Requirement3BoundaryTest {
     @DisplayName("[B8] ₹10,000 → 100% = ₹10,000.00 (exact BigDecimal)")
     void tenThousandRupees_fullRefund_exactBigDecimal() {
         long paise = 1_000_000L; // ₹10,000
-        Instant departure = Instant.now().plus(200, ChronoUnit.HOURS); // >7 days
-        Instant cancelledAt = Instant.now();
+        Instant departure = CANCELLED_AT.plus(200, ChronoUnit.HOURS); // >7 days
+        Instant cancelledAt = CANCELLED_AT;
 
         BigDecimal refund = policy.calculateRefundAmountInr(paise, departure, cancelledAt);
 
@@ -173,8 +173,8 @@ class Requirement3BoundaryTest {
     @DisplayName("[B9] ₹10,000 → 50% = ₹5,000.00 (exact BigDecimal, no floating point)")
     void tenThousandRupees_halfRefund_exactBigDecimal() {
         long paise = 1_000_000L; // ₹10,000
-        Instant departure = Instant.now().plus(72, ChronoUnit.HOURS); // 3 days
-        Instant cancelledAt = Instant.now();
+        Instant departure = CANCELLED_AT.plus(72, ChronoUnit.HOURS); // 3 days
+        Instant cancelledAt = CANCELLED_AT;
 
         BigDecimal refund = policy.calculateRefundAmountInr(paise, departure, cancelledAt);
         long refundPaise = policy.calculateRefundAmountPaise(paise, departure, cancelledAt);
@@ -191,8 +191,8 @@ class Requirement3BoundaryTest {
     @DisplayName("[B10] ₹10,000 → 0% = ₹0.00 within 24h")
     void tenThousandRupees_zeroRefund() {
         long paise = 1_000_000L;
-        Instant departure = Instant.now().plus(12, ChronoUnit.HOURS);
-        Instant cancelledAt = Instant.now();
+        Instant departure = CANCELLED_AT.plus(12, ChronoUnit.HOURS);
+        Instant cancelledAt = CANCELLED_AT;
 
         BigDecimal refund = policy.calculateRefundAmountInr(paise, departure, cancelledAt);
         long refundPaise = policy.calculateRefundAmountPaise(paise, departure, cancelledAt);
@@ -206,8 +206,8 @@ class Requirement3BoundaryTest {
     void oddPaiseAmount_50percent_integerDivision() {
         // ₹10,001 = 1,000,100 paise → 50% = 500,050 paise = ₹5,000.50 exactly
         long paise = 1_000_100L;
-        Instant departure = Instant.now().plus(72, ChronoUnit.HOURS);
-        Instant cancelledAt = Instant.now();
+        Instant departure = CANCELLED_AT.plus(72, ChronoUnit.HOURS);
+        Instant cancelledAt = CANCELLED_AT;
 
         long refundPaise = policy.calculateRefundAmountPaise(paise, departure, cancelledAt);
         BigDecimal refundInr = policy.calculateRefundAmountInr(paise, departure, cancelledAt);
@@ -228,8 +228,8 @@ class Requirement3BoundaryTest {
         // Our policy: 50% applies when cancelled 24h–7d BEFORE DEPARTURE.
         // This test proves the 50% scenario IS exercised correctly.
         long paise = 1_000_000L; // ₹10,000
-        Instant departure = Instant.now().plus(3 * 24, ChronoUnit.HOURS); // 3 days away
-        Instant cancelledAt = Instant.now();
+        Instant departure = CANCELLED_AT.plus(3 * 24, ChronoUnit.HOURS); // 3 days away
+        Instant cancelledAt = CANCELLED_AT;
 
         long refundPaise = policy.calculateRefundAmountPaise(paise, departure, cancelledAt);
 
