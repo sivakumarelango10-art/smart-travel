@@ -185,6 +185,7 @@ class RefundServiceTest {
         when(refundRepository.save(any(Refund.class))).thenAnswer(i -> {
             Refund r = i.getArgument(0);
             r.setId("rfnd-retry-1");
+            savedRefund.set(r);
             return r;
         });
         when(refundRepository.findById("rfnd-retry-1")).thenAnswer(i -> Optional.ofNullable(savedRefund.get()));
