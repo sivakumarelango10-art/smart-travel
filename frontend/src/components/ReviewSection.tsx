@@ -77,10 +77,10 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   // Form fields
-  const [rating, setRating] = useState(5);
-  const [cleanliness, setCleanliness] = useState(5);
-  const [service, setService] = useState(5);
-  const [value, setValue] = useState(5);
+  const [rating, setRating] = useState(0);
+  const [cleanliness, setCleanliness] = useState(0);
+  const [service, setService] = useState(0);
+  const [value, setValue] = useState(0);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [selectedPhotos, setSelectedPhotos] = useState<File[]>([]);
@@ -247,6 +247,10 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
 
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (rating === 0 || cleanliness === 0 || service === 0 || value === 0) {
+      setError('Please select your overall, cleanliness, service, and value ratings before publishing.');
+      return;
+    }
     if (!title.trim() || !body.trim()) {
       setError('Please provide a title and detailed review body.');
       return;
@@ -287,6 +291,10 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
 
       setSuccessMsg('Thank you! Your verified review and photos have been published.');
       setShowModal(false);
+      setRating(0);
+      setCleanliness(0);
+      setService(0);
+      setValue(0);
       setTitle('');
       setBody('');
       setSelectedPhotos([]);
@@ -387,6 +395,11 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
               notify('Authentication Required', 'Please sign in to write a verified review.', 'WARNING', '/login');
               return;
             }
+            setRating(0);
+            setCleanliness(0);
+            setService(0);
+            setValue(0);
+            setError(null);
             setShowModal(true);
           }}
           className="flex items-center gap-2 px-5 py-3 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-black font-extrabold text-xs rounded-xl shadow-glow-gold transition-all hover:scale-105 cursor-pointer"
@@ -934,7 +947,9 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
                       />
                     </button>
                   ))}
-                  <span className="ml-2 font-black text-amber-400 text-sm">{rating}.0 / 5.0</span>
+                  <span className="ml-2 font-black text-amber-400 text-sm">
+                    {rating > 0 ? `${rating}.0 / 5.0` : 'Select a rating'}
+                  </span>
                 </div>
               </div>
 
@@ -947,6 +962,7 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
                     onChange={(e) => setCleanliness(Number(e.target.value))}
                     className="w-full bg-[#1C1F2C] border border-white/10 rounded-xl px-2.5 py-1.5 text-white font-bold focus:outline-none focus:border-amber-400"
                   >
+                    <option value={0} disabled>Select rating</option>
                     {[5, 4, 3, 2, 1].map((s) => (
                       <option key={s} value={s}>{s} Stars</option>
                     ))}
@@ -959,6 +975,7 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
                     onChange={(e) => setService(Number(e.target.value))}
                     className="w-full bg-[#1C1F2C] border border-white/10 rounded-xl px-2.5 py-1.5 text-white font-bold focus:outline-none focus:border-amber-400"
                   >
+                    <option value={0} disabled>Select rating</option>
                     {[5, 4, 3, 2, 1].map((s) => (
                       <option key={s} value={s}>{s} Stars</option>
                     ))}
@@ -971,6 +988,7 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
                     onChange={(e) => setValue(Number(e.target.value))}
                     className="w-full bg-[#1C1F2C] border border-white/10 rounded-xl px-2.5 py-1.5 text-white font-bold focus:outline-none focus:border-amber-400"
                   >
+                    <option value={0} disabled>Select rating</option>
                     {[5, 4, 3, 2, 1].map((s) => (
                       <option key={s} value={s}>{s} Stars</option>
                     ))}

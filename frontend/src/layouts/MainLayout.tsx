@@ -3,7 +3,6 @@ import { Outlet, useLocation } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
 import { Navbar } from '../components/Navbar';
 import { Footer } from '../components/Footer';
-import { NetworkStatusBanner } from '../components/NetworkStatusBanner';
 import { PageTransition } from '../components/PageTransition';
 
 export const MainLayout: React.FC = () => {
@@ -21,7 +20,6 @@ export const MainLayout: React.FC = () => {
         </AnimatePresence>
       </main>
       <Footer />
-      <NetworkStatusBanner />
     </div>
   );
 };

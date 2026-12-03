@@ -98,6 +98,8 @@ export const BookingPage: React.FC = () => {
 
   const cabinClass = (searchParams.get('cabinClass') as CabinClass) || 'ECONOMY';
   const passengerCount = parseInt(searchParams.get('passengers') || '1', 10);
+  const tripType = searchParams.get('tripType') === 'ROUND_TRIP' ? 'ROUND_TRIP' : 'ONE_WAY';
+  const returnDate = searchParams.get('returnDate') || '';
   const initialFreezeId = searchParams.get('priceFreezeId') || searchParams.get('freezeId');
 
   // Enforce authentication upfront before user starts the booking process
@@ -480,6 +482,15 @@ export const BookingPage: React.FC = () => {
               </span>
               <AircraftBadge aircraftModel={flight.aircraftModel} />
               <span className="text-amber-400 font-bold uppercase">{cabinClass.replace('_', ' ')}</span>
+              {tripType === 'ROUND_TRIP' && returnDate && (
+                <span className="text-slate-300 font-semibold">
+                  Return date selected: {new Date(`${returnDate}T00:00:00`).toLocaleDateString('en-IN', {
+                    day: 'numeric',
+                    month: 'short',
+                    year: 'numeric',
+                  })}
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -988,7 +999,7 @@ export const BookingPage: React.FC = () => {
           onPaymentSuccess={() => {
             setShowPaymentModal(false);
             navigate(`/confirmation/${createdBooking.bookingReference}`, {
-              state: { booking: createdBooking }
+              state: { booking: createdBooking, tripType, returnDate }
             });
           }}
           onClose={() => setShowPaymentModal(false)}

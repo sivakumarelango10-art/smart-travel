@@ -36,12 +36,16 @@ interface FlightCardProps {
   flight: Flight;
   selectedCabin?: CabinClass;
   passengerCount?: number;
+  tripType?: 'ONE_WAY' | 'ROUND_TRIP';
+  returnDate?: string;
 }
 
 export const FlightCard: React.FC<FlightCardProps> = ({
   flight,
   selectedCabin = 'ECONOMY',
   passengerCount = 1,
+  tripType = 'ONE_WAY',
+  returnDate,
 }) => {
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
@@ -107,12 +111,21 @@ export const FlightCard: React.FC<FlightCardProps> = ({
     currentStatus !== 'ARRIVED';
 
   const handleSelectFlight = () => {
-    const targetUrl = `/book/${flight.id}?cabinClass=${selectedCabin}&passengers=${passengerCount}`;
+    const bookingParams = new URLSearchParams({
+      cabinClass: selectedCabin,
+      passengers: passengerCount.toString(),
+    });
+    bookingParams.set('tripType', tripType);
+    if (tripType === 'ROUND_TRIP' && returnDate) {
+      bookingParams.set('returnDate', returnDate);
+    }
+
+    const targetUrl = `/book/${flight.id}?${bookingParams.toString()}`;
     if (!isAuthenticated) {
       navigate(`/login?redirect=${encodeURIComponent(targetUrl)}`);
       return;
     }
-    navigate(targetUrl, { state: { flight } });
+    navigate(targetUrl, { state: { flight, tripType, returnDate } });
   };
 
   const handleTrackFlight = async (e: React.MouseEvent) => {

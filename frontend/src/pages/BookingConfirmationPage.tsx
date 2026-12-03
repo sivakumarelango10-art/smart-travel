@@ -20,7 +20,10 @@ import { notify } from '../utils/toast';
 export const BookingConfirmationPage: React.FC = () => {
   const { bookingId } = useParams<{ bookingId: string }>();
   const location = useLocation();
-  const initialBooking = (location.state as any)?.booking as Booking | undefined;
+  const routeState = (location.state as any) || {};
+  const initialBooking = routeState.booking as Booking | undefined;
+  const tripType = routeState.tripType === 'ROUND_TRIP' ? 'ROUND_TRIP' : 'ONE_WAY';
+  const returnDate = typeof routeState.returnDate === 'string' ? routeState.returnDate : '';
 
   const [booking, setBooking] = useState<Booking | null>(initialBooking || null);
   const [ticket, setTicket] = useState<Ticket | null>(null);
@@ -156,6 +159,20 @@ export const BookingConfirmationPage: React.FC = () => {
             </>
           )}
         </div>
+        {tripType === 'ROUND_TRIP' && returnDate && (
+          <p className="text-xs text-slate-400">
+            Return date selected: <strong className="text-white">
+              {new Date(`${returnDate}T00:00:00`).toLocaleDateString('en-IN', {
+                day: 'numeric',
+                month: 'long',
+                year: 'numeric',
+              })}
+            </strong>
+            <span className="block mt-1 text-[11px] text-amber-300/80">
+              This confirmation is for the outbound flight; a return-flight segment is not included in this ticket.
+            </span>
+          </p>
+        )}
       </div>
 
       {/* 2. MAIN TICKET SUMMARY CARD */}

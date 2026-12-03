@@ -30,6 +30,15 @@ export const FlightSearchPage: React.FC = () => {
   const departureDate = searchParams.get('departureDate') || new Date(Date.now() + 86400000).toISOString().split('T')[0];
   const cabinClass = (searchParams.get('cabinClass') as CabinClass) || 'ECONOMY';
   const passengers = parseInt(searchParams.get('passengers') || '1', 10);
+  const tripType = searchParams.get('tripType') === 'ROUND_TRIP' ? 'ROUND_TRIP' : 'ONE_WAY';
+  const nextDay = new Date(`${departureDate}T00:00:00`);
+  nextDay.setDate(nextDay.getDate() + 1);
+  const defaultReturnDate = [
+    nextDay.getFullYear(),
+    String(nextDay.getMonth() + 1).padStart(2, '0'),
+    String(nextDay.getDate()).padStart(2, '0'),
+  ].join('-');
+  const returnDate = searchParams.get('returnDate') || defaultReturnDate;
 
   const initialParams = { origin, destination, departureDate, cabinClass, passengers };
   const initialFlightList = flightService.getInstantSearch(initialParams);
@@ -207,6 +216,7 @@ export const FlightSearchPage: React.FC = () => {
                       origin: destination,
                       destination: origin,
                       departureDate,
+                      ...(tripType === 'ROUND_TRIP' ? { tripType, returnDate } : { tripType }),
                       cabinClass,
                       passengers: passengers.toString(),
                     });
@@ -230,6 +240,19 @@ export const FlightSearchPage: React.FC = () => {
                     year: 'numeric',
                   })}
                 </span>
+                {tripType === 'ROUND_TRIP' && (
+                  <>
+                    <span className="text-white/20">•</span>
+                    <span className="flex items-center gap-1">
+                      Return {new Date(`${returnDate}T00:00:00`).toLocaleDateString('en-IN', {
+                        weekday: 'short',
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric',
+                      })}
+                    </span>
+                  </>
+                )}
                 <span className="text-white/20">•</span>
                 <span className="flex items-center gap-1">
                   <Users className="w-3.5 h-3.5 text-amber-400" />
@@ -260,6 +283,8 @@ export const FlightSearchPage: React.FC = () => {
               initialOrigin={origin}
               initialDestination={destination}
               initialDate={departureDate}
+              initialReturnDate={returnDate}
+              initialTripType={tripType}
               initialCabin={cabinClass}
               initialPassengers={passengers}
               onSearch={(params) => {
@@ -268,6 +293,10 @@ export const FlightSearchPage: React.FC = () => {
                   origin: params.origin,
                   destination: params.destination,
                   departureDate: params.departureDate,
+                  tripType: params.tripType,
+                  ...(params.tripType === 'ROUND_TRIP' && params.returnDate
+                    ? { returnDate: params.returnDate }
+                    : {}),
                   cabinClass: params.cabinClass,
                   passengers: params.passengers.toString(),
                 });
@@ -421,6 +450,8 @@ export const FlightSearchPage: React.FC = () => {
                   flight={flight}
                   selectedCabin={cabinClass}
                   passengerCount={passengers}
+                  tripType={tripType}
+                  returnDate={returnDate}
                 />
               ))}
             </motion.div>

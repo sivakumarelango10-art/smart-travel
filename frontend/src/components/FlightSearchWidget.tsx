@@ -17,13 +17,27 @@ import {
 import { CabinClass } from '../types/api';
 import { flightService } from '../services/flightService';
 
+type FlightTripType = 'ONE_WAY' | 'ROUND_TRIP';
+
+interface FlightSearchParams {
+  origin: string;
+  destination: string;
+  departureDate: string;
+  returnDate?: string;
+  tripType: FlightTripType;
+  cabinClass: CabinClass;
+  passengers: number;
+}
+
 interface FlightSearchWidgetProps {
   initialOrigin?: string;
   initialDestination?: string;
   initialDate?: string;
+  initialReturnDate?: string;
+  initialTripType?: FlightTripType;
   initialCabin?: CabinClass;
   initialPassengers?: number;
-  onSearch?: (params: any) => void;
+  onSearch?: (params: FlightSearchParams) => void;
   compact?: boolean;
 }
 
@@ -41,10 +55,21 @@ const POPULAR_CITIES = [
   { code: 'BKK', city: 'Bangkok', name: 'Suvarnabhumi Airport' },
 ];
 
+const addDaysToDate = (dateValue: string, days: number): string => {
+  const date = new Date(`${dateValue}T00:00:00`);
+  date.setDate(date.getDate() + days);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
 export const FlightSearchWidget: React.FC<FlightSearchWidgetProps> = ({
   initialOrigin = 'DEL',
   initialDestination = 'BOM',
   initialDate,
+  initialReturnDate,
+  initialTripType = 'ONE_WAY',
   initialCabin = 'ECONOMY',
   initialPassengers = 1,
   onSearch,
@@ -55,13 +80,15 @@ export const FlightSearchWidget: React.FC<FlightSearchWidgetProps> = ({
 
   const defaultDate = initialDate || new Date(Date.now() + 86400000).toISOString().split('T')[0];
 
-  const [tripType, setTripType] = useState<'ONE_WAY' | 'ROUND_TRIP'>('ONE_WAY');
+  const [tripType, setTripType] = useState<FlightTripType>(initialTripType);
   const [origin, setOrigin] = useState<string>(initialOrigin);
   const [destination, setDestination] = useState<string>(initialDestination);
   const [departureDate, setDepartureDate] = useState<string>(defaultDate);
-  const [returnDate, setReturnDate] = useState<string>(
-    new Date(Date.now() + 3 * 86400000).toISOString().split('T')[0]
-  );
+  const [returnDate, setReturnDate] = useState<string>(() => (
+    initialReturnDate && initialReturnDate > defaultDate
+      ? initialReturnDate
+      : addDaysToDate(defaultDate, 1)
+  ));
   const [cabinClass, setCabinClass] = useState<CabinClass>(initialCabin);
   const [passengers, setPassengers] = useState<number>(initialPassengers);
   const [error, setError] = useState<string | null>(null);
@@ -119,9 +146,22 @@ export const FlightSearchWidget: React.FC<FlightSearchWidgetProps> = ({
     }
   };
 
+  const handleDepartureDateChange = (nextDate: string) => {
+    setDepartureDate(nextDate);
+    if (returnDate <= nextDate) {
+      setReturnDate(addDaysToDate(nextDate, 1));
+    }
+  };
+
   const handleSetQuickDate = (daysFromToday: number) => {
-    const d = new Date(Date.now() + daysFromToday * 86400000);
-    setDepartureDate(d.toISOString().split('T')[0]);
+    const date = new Date();
+    date.setDate(date.getDate() + daysFromToday);
+    const selectedDate = [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, '0'),
+      String(date.getDate()).padStart(2, '0'),
+    ].join('-');
+    handleDepartureDateChange(selectedDate);
     setShowDateModal(false);
   };
 
@@ -131,12 +171,18 @@ export const FlightSearchWidget: React.FC<FlightSearchWidgetProps> = ({
       setError('Origin and destination airports must be different.');
       return;
     }
+    if (tripType === 'ROUND_TRIP' && returnDate <= departureDate) {
+      setError('Choose a return date after your departure date.');
+      return;
+    }
     setError(null);
 
-    const searchParams = {
+    const searchParams: FlightSearchParams = {
       origin,
       destination,
       departureDate,
+      tripType,
+      ...(tripType === 'ROUND_TRIP' ? { returnDate } : {}),
       cabinClass,
       passengers,
     };
@@ -144,14 +190,18 @@ export const FlightSearchWidget: React.FC<FlightSearchWidgetProps> = ({
     if (onSearch) {
       onSearch(searchParams);
     } else {
-      const query = new URLSearchParams({
+      const queryParams = new URLSearchParams({
         origin,
         destination,
         departureDate,
+        tripType,
         cabinClass,
         passengers: passengers.toString(),
-      }).toString();
-      navigate(`/flights?${query}`);
+      });
+      if (tripType === 'ROUND_TRIP') {
+        queryParams.set('returnDate', returnDate);
+      }
+      navigate(`/flights?${queryParams.toString()}`);
     }
   };
 
@@ -215,7 +265,12 @@ export const FlightSearchWidget: React.FC<FlightSearchWidgetProps> = ({
                 name="tripType"
                 value="ROUND_TRIP"
                 checked={tripType === 'ROUND_TRIP'}
-                onChange={() => setTripType('ROUND_TRIP')}
+                onChange={() => {
+                  if (returnDate <= departureDate) {
+                    setReturnDate(addDaysToDate(departureDate, 1));
+                  }
+                  setTripType('ROUND_TRIP');
+                }}
                 className="w-4 h-4 text-amber-400 focus:ring-amber-400 bg-[#1A1C24] border-white/20 accent-amber-400 cursor-pointer"
               />
               <span className={`text-xs font-bold transition ${tripType === 'ROUND_TRIP' ? 'text-amber-400' : 'text-slate-400 hover:text-slate-300'}`}>
@@ -369,7 +424,7 @@ export const FlightSearchWidget: React.FC<FlightSearchWidgetProps> = ({
                 type="date"
                 value={departureDate}
                 min={new Date().toISOString().split('T')[0]}
-                onChange={(e) => setDepartureDate(e.target.value)}
+                onChange={(e) => handleDepartureDateChange(e.target.value)}
                 className="absolute inset-0 w-full h-full opacity-0 cursor-pointer -webkit-appearance-none"
                 aria-label="Departure Date"
               />
@@ -403,7 +458,7 @@ export const FlightSearchWidget: React.FC<FlightSearchWidgetProps> = ({
                 <input
                   type="date"
                   value={returnDate}
-                  min={departureDate}
+                  min={addDaysToDate(departureDate, 1)}
                   onChange={(e) => setReturnDate(e.target.value)}
                   className="absolute inset-0 w-full h-full opacity-0 cursor-pointer -webkit-appearance-none"
                   aria-label="Return Date"
@@ -701,7 +756,7 @@ export const FlightSearchWidget: React.FC<FlightSearchWidgetProps> = ({
                 value={departureDate}
                 min={new Date().toISOString().split('T')[0]}
                 onChange={(e) => {
-                  setDepartureDate(e.target.value);
+                  handleDepartureDateChange(e.target.value);
                   setShowDateModal(false);
                 }}
                 className="w-full bg-[#181A22] border border-white/10 rounded-xl px-4 py-3 text-sm text-white font-bold focus:outline-none focus:border-amber-400 transition"
