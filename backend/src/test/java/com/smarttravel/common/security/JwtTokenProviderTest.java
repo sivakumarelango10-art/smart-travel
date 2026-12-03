@@ -105,9 +105,12 @@ class JwtTokenProviderTest {
         String refreshToken = jwtTokenProvider.generateRefreshToken(
                 "user_1", "user@smarttravel.com", List.of("ROLE_USER"), true);
 
+        assertTrue(jwtTokenProvider.validateToken(accessToken));
+        assertTrue(jwtTokenProvider.isAccessToken(accessToken));
         assertTrue(jwtTokenProvider.validateToken(refreshToken));
         assertTrue(jwtTokenProvider.isRefreshToken(refreshToken));
         assertTrue(jwtTokenProvider.isRememberMeToken(refreshToken));
+        assertFalse(jwtTokenProvider.isAccessToken(refreshToken));
         assertFalse(jwtTokenProvider.isRefreshToken(accessToken));
         assertEquals("user_1", jwtTokenProvider.getUserIdFromToken(refreshToken));
     }
