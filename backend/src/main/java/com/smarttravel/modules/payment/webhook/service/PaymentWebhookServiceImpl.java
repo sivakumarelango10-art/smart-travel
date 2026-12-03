@@ -88,7 +88,7 @@ public class PaymentWebhookServiceImpl implements PaymentWebhookService {
         String razorpayOrderId = null;
         String razorpayPaymentId = null;
         long amount = 0L;
-        String currency = "INR";
+        String currency = null;
         String errorDescription = null;
 
         if (eventType.startsWith("payment.")) {
@@ -96,7 +96,8 @@ public class PaymentWebhookServiceImpl implements PaymentWebhookService {
             razorpayPaymentId = paymentEntity.path("id").asText(null);
             razorpayOrderId = paymentEntity.path("order_id").asText(null);
             amount = paymentEntity.path("amount").asLong(0L);
-            currency = paymentEntity.path("currency").asText("INR");
+            String paymentCurrency = paymentEntity.path("currency").asText(null);
+            currency = paymentCurrency != null && !paymentCurrency.isBlank() ? paymentCurrency : null;
             errorDescription = paymentEntity.path("error_description").asText(null);
         } else if (eventType.startsWith("order.")) {
             JsonNode orderEntity = root.path("payload").path("order").path("entity");
@@ -111,10 +112,15 @@ public class PaymentWebhookServiceImpl implements PaymentWebhookService {
                     razorpayOrderId = paymentEntity.path("order_id").asText(null);
                 }
                 amount = paymentEntity.path("amount").asLong(0L);
-                currency = paymentEntity.path("currency").asText("");
+                String paymentCurrency = paymentEntity.path("currency").asText(null);
+                String orderCurrency = orderEntity.path("currency").asText(null);
+                currency = paymentCurrency != null && !paymentCurrency.isBlank()
+                        ? paymentCurrency
+                        : (orderCurrency != null && !orderCurrency.isBlank() ? orderCurrency : null);
             } else {
                 amount = orderEntity.path("amount_paid").asLong(0L);
-                currency = orderEntity.path("currency").asText("");
+                String orderCurrency = orderEntity.path("currency").asText(null);
+                currency = orderCurrency != null && !orderCurrency.isBlank() ? orderCurrency : null;
             }
         }
 
@@ -158,7 +164,7 @@ public class PaymentWebhookServiceImpl implements PaymentWebhookService {
             if (SUCCESS_EVENTS.contains(eventType)) {
                 if (razorpayOrderId == null || razorpayOrderId.isBlank()
                         || razorpayPaymentId == null || razorpayPaymentId.isBlank()
-                        || amount <= 0 || currency == null || currency.isBlank()) {
+                        || amount <= 0) {
                     throw new IllegalStateException("Successful payment webhook is missing mandatory order, payment, amount or currency data");
                 }
 
