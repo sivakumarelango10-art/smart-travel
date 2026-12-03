@@ -16,7 +16,7 @@
     "@types/three": "^0.185.4",
     "axios": "^1.22.0",
     "clsx": "^2.1.1",
-    "date-fns": "^3.6.0",
+    "date-fns": "^4.4.0",
     "framer-motion": "^13.1.1",
     "lucide-react": "^0.395.0",
     "qrcode": "^1.5.4",
