@@ -13,6 +13,7 @@ export interface PassengerTicketInfo {
 export interface Ticket {
   id: string;
   ticketNumber: string;
+  verificationToken?: string;
   bookingId: string;
   bookingReference: string;
   userId: string;
@@ -39,6 +40,7 @@ export interface BoardingPass {
   id: string;
   checkInNumber: string;
   boardingPassNumber?: string;
+  verificationToken?: string;
   bookingId: string;
   bookingReference: string;
   ticketNumber: string;

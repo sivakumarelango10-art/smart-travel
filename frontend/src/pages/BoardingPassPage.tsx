@@ -178,7 +178,7 @@ export const BoardingPassPage: React.FC = () => {
     activePass.ticketNumber ||
     `BP-${activePass.bookingReference || 'ST'}-${activePass.seatNumber || '10F'}`;
 
-  const qrScannerUrl = `${window.location.origin}/verify-pass/${encodeURIComponent(passNumber)}?pnr=${encodeURIComponent(activePass.bookingReference || '')}&flight=${encodeURIComponent(activePass.flightNumber || '')}&pax=${encodeURIComponent(activePass.passengerName || '')}&seat=${encodeURIComponent(activePass.seatNumber || '')}`;
+  const qrScannerUrl = `${window.location.origin}/verify-pass/${encodeURIComponent(activePass.verificationToken || passNumber)}`;
 
   return (
     <div className="max-w-2xl mx-auto py-8 space-y-6 animate-fade-in px-4">
