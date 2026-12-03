@@ -17,7 +17,7 @@ COPY src/ src/
 RUN mvn --batch-mode --no-transfer-progress clean package -DskipTests
 
 # ----- Stage 2: Runtime Stage (JRE 21, non-root) ----------------------------
-FROM eclipse-temurin:21-jre-jammy AS runner
+FROM eclipse-temurin:25-jre-jammy AS runner
 
 RUN groupadd -r smarttravel && useradd -r -g smarttravel -d /app -s /sbin/nologin smarttravel
 
