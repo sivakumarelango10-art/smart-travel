@@ -51,7 +51,7 @@ public class PaymentWebhookServiceImpl implements PaymentWebhookService {
     }
 
     @Override
-    public PaymentWebhookEvent handleWebhook(byte[] rawPayloadBytes, String signatureHeader) {
+    public PaymentWebhookEvent handleWebhook(byte[] rawPayloadBytes, String signatureHeader, String eventIdHeader) {
         // 1. Authenticate signature against raw body bytes
         boolean isValid = webhookVerifier.verifyWebhookSignature(rawPayloadBytes, signatureHeader);
         if (!isValid) {
@@ -70,7 +70,18 @@ public class PaymentWebhookServiceImpl implements PaymentWebhookService {
             throw new BadRequestException("Malformed JSON payload in webhook request");
         }
 
-        String eventId = root.has("event_id") ? root.path("event_id").asText(null) : root.path("id").asText(null);
+        String eventId;
+        if (eventIdHeader != null && !eventIdHeader.isBlank()) {
+            String candidate = eventIdHeader.trim();
+            if (!candidate.matches("[A-Za-z0-9_-]{1,128}")) {
+                throw new BadRequestException("Invalid Razorpay event ID header");
+            }
+            eventId = candidate;
+        } else {
+            eventId = root.has("event_id")
+                    ? root.path("event_id").asText(null)
+                    : root.path("id").asText(null);
+        }
         String eventType = root.path("event").asText("");
 
         // 3. Extract payment and order details
@@ -89,21 +100,35 @@ public class PaymentWebhookServiceImpl implements PaymentWebhookService {
             errorDescription = paymentEntity.path("error_description").asText(null);
         } else if (eventType.startsWith("order.")) {
             JsonNode orderEntity = root.path("payload").path("order").path("entity");
+            JsonNode paymentEntity = root.path("payload").path("payment").path("entity");
             razorpayOrderId = orderEntity.path("id").asText(null);
-            amount = orderEntity.path("amount_paid").asLong(orderEntity.path("amount").asLong(0L));
-            currency = orderEntity.path("currency").asText("INR");
+
+            // Razorpay's order.paid event includes both order.entity and payment.entity.
+            // Use the payment entity for the payment ID and captured amount/currency.
+            if (!paymentEntity.isMissingNode() && !paymentEntity.isNull()) {
+                razorpayPaymentId = paymentEntity.path("id").asText(null);
+                if (razorpayOrderId == null || razorpayOrderId.isBlank()) {
+                    razorpayOrderId = paymentEntity.path("order_id").asText(null);
+                }
+                amount = paymentEntity.path("amount").asLong(0L);
+                currency = paymentEntity.path("currency").asText("");
+            } else {
+                amount = orderEntity.path("amount_paid").asLong(0L);
+                currency = orderEntity.path("currency").asText("");
+            }
         }
 
         log.info("Received Razorpay Webhook Event: '{}', Event ID: {}, Order ID: {}, Payment ID: {}",
                 eventType, eventId, razorpayOrderId, razorpayPaymentId);
 
         // 4. Enforce Webhook Idempotency (Deduplication)
-        if (eventId != null && !eventId.isBlank()) {
-            Optional<PaymentWebhookEvent> existingEvent = webhookEventRepository.findByEventId(eventId);
-            if (existingEvent.isPresent() && existingEvent.get().getProcessingStatus() == WebhookProcessingStatus.PROCESSED) {
-                log.info("Webhook Event ID: {} already successfully processed. Returning existing record.", eventId);
-                return existingEvent.get();
-            }
+        Optional<PaymentWebhookEvent> existingEvent = eventId != null && !eventId.isBlank()
+                ? webhookEventRepository.findByEventId(eventId)
+                : Optional.empty();
+        if (existingEvent.isPresent()
+                && existingEvent.get().getProcessingStatus() == WebhookProcessingStatus.PROCESSED) {
+            log.info("Webhook Event ID: {} already successfully processed. Returning existing record.", eventId);
+            return existingEvent.get();
         }
 
         if (razorpayOrderId != null && !razorpayOrderId.isBlank()) {
@@ -117,15 +142,16 @@ public class PaymentWebhookServiceImpl implements PaymentWebhookService {
         }
 
         // 5. Initialize Audit Document
-        PaymentWebhookEvent auditEvent = PaymentWebhookEvent.builder()
-                .eventId(eventId)
-                .eventType(eventType)
-                .razorpayOrderId(razorpayOrderId)
-                .razorpayPaymentId(razorpayPaymentId)
-                .payloadHash(payloadHash)
-                .receivedAt(Instant.now())
-                .processingStatus(WebhookProcessingStatus.RECEIVED)
-                .build();
+        PaymentWebhookEvent auditEvent = existingEvent.orElseGet(() -> PaymentWebhookEvent.builder().build());
+        auditEvent.setEventId(eventId);
+        auditEvent.setEventType(eventType);
+        auditEvent.setRazorpayOrderId(razorpayOrderId);
+        auditEvent.setRazorpayPaymentId(razorpayPaymentId);
+        auditEvent.setPayloadHash(payloadHash);
+        auditEvent.setReceivedAt(Instant.now());
+        auditEvent.setProcessingStatus(WebhookProcessingStatus.RECEIVED);
+        auditEvent.setProcessingError(null);
+        auditEvent.setProcessedAt(null);
 
         // 6. Dispatch based on event type
         try {
