@@ -78,6 +78,7 @@ export interface ChangePasswordRequest {
 
 export interface DeleteAccountRequest {
   password?: string;
+  googleCredential?: string;
   reason?: string;
 }
 
