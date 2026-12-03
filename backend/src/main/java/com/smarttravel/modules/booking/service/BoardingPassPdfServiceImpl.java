@@ -39,7 +39,7 @@ public class BoardingPassPdfServiceImpl implements BoardingPassPdfService {
     private static final Logger log = LoggerFactory.getLogger(BoardingPassPdfServiceImpl.class);
 
     @Value("${smarttravel.public-base-url:https://smart-travel-sage.vercel.app}")
-    private String publicBaseUrl;
+    private String publicBaseUrl = "https://smart-travel-sage.vercel.app";
 
     private static final DateTimeFormatter DATE_ONLY_FORMATTER = DateTimeFormatter.ofPattern("dd MMM yyyy")
             .withZone(ZoneId.of("UTC"));
@@ -266,7 +266,10 @@ public class BoardingPassPdfServiceImpl implements BoardingPassPdfService {
                 String passNum = bp.getBoardingPassNumber() != null ? bp.getBoardingPassNumber() : "BP-UNKNOWN";
                 String verificationId = bp.getVerificationToken() != null && !bp.getVerificationToken().isBlank()
                         ? bp.getVerificationToken() : passNum;
-                String verificationUrl = publicBaseUrl.replaceAll("/+$", "")
+                String resolvedBaseUrl = (publicBaseUrl != null && !publicBaseUrl.isBlank())
+                        ? publicBaseUrl
+                        : "https://smart-travel-sage.vercel.app";
+                String verificationUrl = resolvedBaseUrl.replaceAll("/+$", "")
                         + "/verify-pass/" + java.net.URLEncoder.encode(verificationId, java.nio.charset.StandardCharsets.UTF_8);
 
                 try {
