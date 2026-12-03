@@ -167,6 +167,27 @@ class PaymentReconciliationServiceTest {
     }
 
     @Test
+    @DisplayName("Reconcile Success: Later captured event recovers FAILED payment after retry and confirms pending booking")
+    void testReconcilePaymentSuccess_RecoversEarlierFailedAttempt() {
+        testPayment.setPaymentStatus(PaymentStatus.FAILED);
+        testPayment.setFailureReason("Initial bank attempt failed");
+        when(paymentRepository.findByRazorpayOrderId("order_rzp_123")).thenReturn(Optional.of(testPayment));
+        when(bookingRepository.findById("bk-100")).thenReturn(Optional.of(testBooking));
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(i -> i.getArgument(0));
+        when(bookingRepository.save(any(Booking.class))).thenAnswer(i -> i.getArgument(0));
+
+        Payment result = reconciliationService.reconcilePaymentSuccess(
+                "order_rzp_123", "pay_rzp_retried", 575000L, "INR", "payment.captured"
+        );
+
+        assertThat(result.getPaymentStatus()).isEqualTo(PaymentStatus.VERIFIED);
+        assertThat(result.getFailureReason()).isNull();
+        assertThat(result.getRazorpayPaymentId()).isEqualTo("pay_rzp_retried");
+        assertThat(testBooking.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+        verify(bookingRepository).save(testBooking);
+    }
+
+    @Test
     @DisplayName("Reconcile Failure: Ignored if payment is already VERIFIED")
     void testReconcilePaymentFailure_IgnoredForVerifiedPayment() {
         testPayment.setPaymentStatus(PaymentStatus.VERIFIED);
