@@ -358,6 +358,11 @@ public class PaymentReconciliationServiceImpl implements PaymentReconciliationSe
 
         if (outcome == HotelBookingPaymentSupport.SettlementOutcome.ALREADY_CONFIRMED
                 && payment.getPaymentStatus() == PaymentStatus.VERIFIED) {
+            if (payment.getFailureReason() != null) {
+                payment.setFailureReason(null);
+                payment.setUpdatedAt(Instant.now());
+                payment = paymentRepository.save(payment);
+            }
             log.info("Payment and HotelBooking ID: {} already confirmed. Returning idempotent success.", hotelBooking.getId());
             HotelBookingPaymentSupport.notifyHotelConfirmed(hotelBooking, razorpayPaymentId, notificationService);
             return payment;
