@@ -126,7 +126,7 @@ public class PaymentReconciliationServiceImpl implements PaymentReconciliationSe
         }
 
         // 2. Currency verification
-        if (currency != null && payment.getCurrency() != null && !payment.getCurrency().equalsIgnoreCase(currency)) {
+        if (currency != null && !currency.isBlank() && payment.getCurrency() != null && !payment.getCurrency().equalsIgnoreCase(currency)) {
             log.error("Payment reconciliation mismatch: Expected currency {}, received {} for payment ID: {}",
                     payment.getCurrency(), currency, payment.getId());
             payment.setFailureReason("Currency mismatch: expected " + payment.getCurrency() + ", got " + currency);
