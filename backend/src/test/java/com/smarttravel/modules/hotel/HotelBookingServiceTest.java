@@ -129,6 +129,7 @@ class HotelBookingServiceTest {
         assertThat(res.totalAmount()).isEqualByComparingTo("22400.00");
         assertThat(res.status()).isEqualTo(BookingStatus.PENDING);
         assertThat(res.paymentStatus()).isEqualTo("PENDING");
+        assertThat(res.verificationToken()).isNotBlank();
         verify(hotelService).holdRoom("htl-dxb-01", "rm-01", 1);
         verify(hotelBookingRepository).save(any(HotelBooking.class));
     }

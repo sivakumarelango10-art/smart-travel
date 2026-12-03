@@ -227,7 +227,7 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
     }
   };
 
-  const finalizeConfirmedBooking = async (bookingId: string, fallbackBooking: HotelBooking, paymentId?: string) => {
+  const finalizeConfirmedBooking = async (bookingId: string) => {
     // A successful payment callback is not enough to display a confirmed voucher.
     // Re-fetch the authoritative booking state; never synthesize PAID/CONFIRMED on a network error.
     const resolved = await hotelService.getBooking(bookingId);
@@ -276,7 +276,7 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
         if (!verifyRes.success) {
           throw new Error(verifyRes.message || 'Payment verification failed.');
         }
-        await finalizeConfirmedBooking(pendingBooking.id, pendingBooking, simPaymentId);
+        await finalizeConfirmedBooking(pendingBooking.id);
       } catch (verifyErr: any) {
         setStep('PAYMENT');
         setPaymentMethod('RAZORPAY');
@@ -363,7 +363,7 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
             if (!verifyRes.success) {
               throw new Error(verifyRes.message || 'Payment signature verification failed.');
             }
-            await finalizeConfirmedBooking(pendingBooking.id, pendingBooking, response.razorpay_payment_id);
+            await finalizeConfirmedBooking(pendingBooking.id);
           } catch (verifyErr: any) {
             setBookingError(verifyErr?.message || 'Payment verification failed. Please retry or check My Trips.');
           } finally {
