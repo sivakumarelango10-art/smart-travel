@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smarttravel.common.exception.BadRequestException;
 
 import com.smarttravel.modules.payment.service.PaymentReconciliationService;
+import com.smarttravel.modules.payment.refund.service.RefundService;
 import com.smarttravel.modules.payment.model.Payment;
 import com.smarttravel.modules.payment.model.PaymentStatus;
 import com.smarttravel.modules.payment.webhook.RazorpayWebhookVerifier;
@@ -43,6 +44,9 @@ class PaymentWebhookServiceTest {
     @Mock
     private PaymentReconciliationService reconciliationService;
 
+    @Mock
+    private RefundService refundService;
+
     private ObjectMapper objectMapper;
     private PaymentWebhookService webhookService;
 
@@ -53,7 +57,8 @@ class PaymentWebhookServiceTest {
                 webhookVerifier,
                 webhookEventRepository,
                 reconciliationService,
-                objectMapper
+                objectMapper,
+                refundService
         );
     }
 
@@ -339,24 +344,38 @@ class PaymentWebhookServiceTest {
     }
 
     @Test
-    @DisplayName("Handle Webhook: Unhandled event type is recorded as IGNORED without error")
-    void testHandleWebhook_UnhandledEvent() {
+    @DisplayName("Handle Webhook: refund.processed updates the matching local refund")
+    void testRefundProcessedWebhookIsReconciled() {
         String json = """
                 {
                   "event_id": "evt_refund_1",
                   "event": "refund.processed",
-                  "payload": {}
+                  "payload": {
+                    "refund": {
+                      "entity": {
+                        "id": "rfnd_12345",
+                        "payment_id": "pay_12345",
+                        "amount": 10000,
+                        "currency": "INR",
+                        "status": "processed"
+                      }
+                    }
+                  }
                 }
                 """;
         byte[] payload = json.getBytes(StandardCharsets.UTF_8);
 
         when(webhookVerifier.verifyWebhookSignature(payload, "valid_sig")).thenReturn(true);
+        when(webhookVerifier.calculatePayloadHash(payload)).thenReturn("refund-payload-hash");
+        when(webhookEventRepository.findByEventId("evt_refund_1")).thenReturn(Optional.empty());
         when(webhookEventRepository.save(any(PaymentWebhookEvent.class))).thenAnswer(i -> i.getArgument(0));
 
         PaymentWebhookEvent event = webhookService.handleWebhook(payload, "valid_sig");
 
         assertThat(event).isNotNull();
-        assertThat(event.getProcessingStatus()).isEqualTo(WebhookProcessingStatus.IGNORED);
+        assertThat(event.getProcessingStatus()).isEqualTo(WebhookProcessingStatus.PROCESSED);
+        assertThat(event.getRazorpayPaymentId()).isEqualTo("pay_12345");
+        verify(refundService).applyGatewayRefundStatus("rfnd_12345", "processed");
         verify(reconciliationService, never()).reconcilePaymentSuccess(anyString(), anyString(), anyLong(), anyString(), anyString());
     }
 }
