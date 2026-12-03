@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smarttravel.common.exception.BadRequestException;
 
 import com.smarttravel.modules.payment.service.PaymentReconciliationService;
+import com.smarttravel.modules.payment.model.Payment;
+import com.smarttravel.modules.payment.model.PaymentStatus;
 import com.smarttravel.modules.payment.webhook.RazorpayWebhookVerifier;
 import com.smarttravel.modules.payment.webhook.model.PaymentWebhookEvent;
 import com.smarttravel.modules.payment.webhook.model.WebhookProcessingStatus;
@@ -93,6 +95,8 @@ class PaymentWebhookServiceTest {
         when(webhookEventRepository.findByEventId("evt_12345")).thenReturn(Optional.empty());
         when(webhookEventRepository.findFirstByRazorpayOrderIdAndEventTypeAndProcessingStatus(
                 "order_54321", "payment.captured", WebhookProcessingStatus.PROCESSED)).thenReturn(Optional.empty());
+        when(reconciliationService.reconcilePaymentSuccess("order_54321", "pay_98765", 575000L, "INR", "payment.captured"))
+                .thenReturn(Payment.builder().paymentStatus(PaymentStatus.VERIFIED).build());
         when(webhookEventRepository.save(any(PaymentWebhookEvent.class))).thenAnswer(i -> i.getArgument(0));
 
         PaymentWebhookEvent event = webhookService.handleWebhook(payload, "valid_sig");
@@ -132,6 +136,8 @@ class PaymentWebhookServiceTest {
 
         when(webhookVerifier.verifyWebhookSignature(payload, "valid_sig")).thenReturn(true);
         when(webhookEventRepository.findByEventId("evt_fail_1")).thenReturn(Optional.empty());
+        when(reconciliationService.reconcilePaymentFailure("order_54321", "pay_fail_123", "Bank system timeout"))
+                .thenReturn(Payment.builder().paymentStatus(PaymentStatus.FAILED).build());
         when(webhookEventRepository.save(any(PaymentWebhookEvent.class))).thenAnswer(i -> i.getArgument(0));
 
         PaymentWebhookEvent event = webhookService.handleWebhook(payload, "valid_sig");
@@ -139,6 +145,69 @@ class PaymentWebhookServiceTest {
         assertThat(event).isNotNull();
         assertThat(event.getProcessingStatus()).isEqualTo(WebhookProcessingStatus.PROCESSED);
         verify(reconciliationService).reconcilePaymentFailure(eq("order_54321"), eq("pay_fail_123"), eq("Bank system timeout"));
+    }
+
+    @Test
+    @DisplayName("Handle Webhook: payment.authorized must not confirm a booking")
+    void testAuthorizedEventIsNotTreatedAsCapturedPayment() {
+        String json = """
+                {
+                  "event_id": "evt_auth_1",
+                  "event": "payment.authorized",
+                  "payload": {
+                    "payment": {
+                      "entity": {
+                        "id": "pay_auth_123",
+                        "order_id": "order_auth_123",
+                        "amount": 575000,
+                        "currency": "INR"
+                      }
+                    }
+                  }
+                }
+                """;
+        byte[] payload = json.getBytes(StandardCharsets.UTF_8);
+        when(webhookVerifier.verifyWebhookSignature(payload, "valid_sig")).thenReturn(true);
+        when(webhookEventRepository.save(any(PaymentWebhookEvent.class))).thenAnswer(i -> i.getArgument(0));
+
+        PaymentWebhookEvent event = webhookService.handleWebhook(payload, "valid_sig");
+
+        assertThat(event.getProcessingStatus()).isEqualTo(WebhookProcessingStatus.IGNORED);
+        verify(reconciliationService, never()).reconcilePaymentSuccess(anyString(), anyString(), anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Handle Webhook: a success event without an internal payment is marked FAILED")
+    void testUnmatchedSuccessEventIsFailedForRetry() {
+        String json = """
+                {
+                  "event_id": "evt_orphan_1",
+                  "event": "payment.captured",
+                  "payload": {
+                    "payment": {
+                      "entity": {
+                        "id": "pay_orphan_123",
+                        "order_id": "order_orphan_123",
+                        "amount": 575000,
+                        "currency": "INR"
+                      }
+                    }
+                  }
+                }
+                """;
+        byte[] payload = json.getBytes(StandardCharsets.UTF_8);
+        when(webhookVerifier.verifyWebhookSignature(payload, "valid_sig")).thenReturn(true);
+        when(webhookEventRepository.findByEventId("evt_orphan_1")).thenReturn(Optional.empty());
+        when(webhookEventRepository.findFirstByRazorpayOrderIdAndEventTypeAndProcessingStatus(
+                "order_orphan_123", "payment.captured", WebhookProcessingStatus.PROCESSED)).thenReturn(Optional.empty());
+        when(reconciliationService.reconcilePaymentSuccess(
+                "order_orphan_123", "pay_orphan_123", 575000L, "INR", "payment.captured")).thenReturn(null);
+        when(webhookEventRepository.save(any(PaymentWebhookEvent.class))).thenAnswer(i -> i.getArgument(0));
+
+        PaymentWebhookEvent event = webhookService.handleWebhook(payload, "valid_sig");
+
+        assertThat(event.getProcessingStatus()).isEqualTo(WebhookProcessingStatus.FAILED);
+        assertThat(event.getProcessingError()).contains("No internal payment order");
     }
 
     @Test
