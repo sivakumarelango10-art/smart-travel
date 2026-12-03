@@ -258,7 +258,7 @@ public class BoardingPassPdfServiceImpl implements BoardingPassPdfService {
                 scanCell.setPadding(8);
                 scanCell.setHorizontalAlignment(Element.ALIGN_CENTER);
 
-                Paragraph scanTitle = new Paragraph("SCAN AT GATE / SECURITY", labelFont);
+                Paragraph scanTitle = new Paragraph("SCAN TO VERIFY SMARTTRAVEL RECORD", labelFont);
                 scanTitle.setAlignment(Element.ALIGN_CENTER);
                 scanCell.addElement(scanTitle);
 

@@ -12,6 +12,7 @@ import com.lowagie.text.Rectangle;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
+import org.springframework.beans.factory.annotation.Value;
 import com.smarttravel.common.pdf.QrCodePngGenerator;
 import com.smarttravel.modules.flight.model.AirportInfo;
 import com.smarttravel.modules.ticket.model.PassengerTicketInfo;
@@ -36,6 +37,9 @@ import java.util.List;
 public class TicketPdfServiceImpl implements TicketPdfService {
 
     private static final Logger log = LoggerFactory.getLogger(TicketPdfServiceImpl.class);
+
+    @Value("${smarttravel.public-base-url:https://smart-travel-sage.vercel.app}")
+    private String publicBaseUrl = "https://smart-travel-sage.vercel.app";
 
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("EEE, dd MMM yyyy HH:mm 'UTC'")
             .withZone(ZoneId.of("UTC"));
@@ -281,7 +285,9 @@ public class TicketPdfServiceImpl implements TicketPdfService {
             verificationQrCell.setHorizontalAlignment(Element.ALIGN_CENTER);
             String verificationId = ticket.getVerificationToken() != null && !ticket.getVerificationToken().isBlank()
                     ? ticket.getVerificationToken() : ticket.getTicketNumber();
-            String verificationUrl = "https://smart-travel-sage.vercel.app/verify-ticket/"
+            String resolvedBaseUrl = (publicBaseUrl != null && !publicBaseUrl.isBlank())
+                    ? publicBaseUrl : "https://smart-travel-sage.vercel.app";
+            String verificationUrl = resolvedBaseUrl.replaceAll("/+$", "") + "/verify-ticket/"
                     + java.net.URLEncoder.encode(verificationId, java.nio.charset.StandardCharsets.UTF_8);
             com.lowagie.text.Image verificationQr = com.lowagie.text.Image.getInstance(
                     QrCodePngGenerator.generate(verificationUrl, 320));
