@@ -9,7 +9,7 @@ import com.lowagie.text.PageSize;
 import com.lowagie.text.Paragraph;
 import com.lowagie.text.Rectangle;
 import com.lowagie.text.pdf.Barcode128;
-import com.lowagie.text.pdf.BarcodePDF417;
+import com.smarttravel.common.pdf.QrCodePngGenerator;
 import com.lowagie.text.pdf.PdfContentByte;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
@@ -19,6 +19,7 @@ import com.smarttravel.modules.flight.model.AirportInfo;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Value;
 
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
@@ -36,6 +37,9 @@ import java.util.List;
 public class BoardingPassPdfServiceImpl implements BoardingPassPdfService {
 
     private static final Logger log = LoggerFactory.getLogger(BoardingPassPdfServiceImpl.class);
+
+    @Value("${smarttravel.public-base-url:https://smart-travel-sage.vercel.app}")
+    private String publicBaseUrl;
 
     private static final DateTimeFormatter DATE_ONLY_FORMATTER = DateTimeFormatter.ofPattern("dd MMM yyyy")
             .withZone(ZoneId.of("UTC"));
@@ -258,25 +262,21 @@ public class BoardingPassPdfServiceImpl implements BoardingPassPdfService {
                 scanTitle.setAlignment(Element.ALIGN_CENTER);
                 scanCell.addElement(scanTitle);
 
-                // Construct secure machine-readable QR verification payload
+                // An opaque token keeps passenger names and booking details out of the QR payload.
                 String passNum = bp.getBoardingPassNumber() != null ? bp.getBoardingPassNumber() : "BP-UNKNOWN";
-                String pnr = bp.getBookingReference() != null ? bp.getBookingReference() : "PNR-UNKNOWN";
-                String flightNo = bp.getFlightNumber() != null ? bp.getFlightNumber() : "FL-UNKNOWN";
-                String seatNo = bp.getSeatNumber() != null ? bp.getSeatNumber() : "TBD";
-                String paxName = bp.getPassengerName() != null ? bp.getPassengerName().replace(" ", "_") : "PAX";
-
-                String qrPayload = String.format("STBP|%s|%s|%s|%s|%s", passNum, pnr, flightNo, seatNo, paxName);
+                String verificationId = bp.getVerificationToken() != null && !bp.getVerificationToken().isBlank()
+                        ? bp.getVerificationToken() : passNum;
+                String verificationUrl = publicBaseUrl.replaceAll("/+$", "")
+                        + "/verify-pass/" + java.net.URLEncoder.encode(verificationId, java.nio.charset.StandardCharsets.UTF_8);
 
                 try {
-                    // High-Security SmartTravel 2D PDF417 Gate Verification Token
-                    BarcodePDF417 pdf417 = new BarcodePDF417();
-                    pdf417.setText(qrPayload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                    com.lowagie.text.Image barcode2DImg = pdf417.getImage();
-                    barcode2DImg.scaleToFit(140, 50);
+                    com.lowagie.text.Image barcode2DImg = com.lowagie.text.Image.getInstance(
+                            QrCodePngGenerator.generate(verificationUrl, 320));
+                    barcode2DImg.scaleToFit(100, 100);
                     barcode2DImg.setAlignment(Element.ALIGN_CENTER);
                     scanCell.addElement(barcode2DImg);
 
-                    // Real Vector 1D Barcode128
+                    // Keep the Code 128 one-dimensional barcode as a separate scannable symbol.
                     PdfContentByte cb = writer.getDirectContent();
                     Barcode128 code128 = new Barcode128();
                     code128.setCode(passNum);
@@ -289,7 +289,8 @@ public class BoardingPassPdfServiceImpl implements BoardingPassPdfService {
                     bar128Img.setAlignment(Element.ALIGN_CENTER);
                     scanCell.addElement(bar128Img);
                 } catch (Exception barEx) {
-                    log.warn("Could not generate vector barcodes for boarding pass, using fallback: {}", barEx.getMessage());
+                    log.error("Could not generate machine-readable QR/barcodes for boarding pass: {}", barEx.getMessage(), barEx);
+                    throw new IllegalStateException("Boarding pass QR/barcode generation failed", barEx);
                 }
 
                 Paragraph humanCodeP = new Paragraph(passNum, monoCodeFont);

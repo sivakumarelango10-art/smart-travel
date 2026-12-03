@@ -12,6 +12,7 @@ import com.lowagie.text.Rectangle;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
+import com.smarttravel.common.pdf.QrCodePngGenerator;
 import com.smarttravel.modules.flight.model.AirportInfo;
 import com.smarttravel.modules.ticket.model.PassengerTicketInfo;
 import com.smarttravel.modules.ticket.model.Ticket;
@@ -265,6 +266,30 @@ public class TicketPdfServiceImpl implements TicketPdfService {
             noticesTable.addCell(noticeCell);
 
             document.add(noticesTable);
+
+            PdfPTable verificationTable = new PdfPTable(new float[]{70, 30});
+            verificationTable.setWidthPercentage(100);
+            verificationTable.setSpacingBefore(12);
+            PdfPCell verificationText = createBoxCell();
+            verificationText.addElement(new Paragraph("SMARTTRAVEL TICKET VERIFICATION", labelFont));
+            verificationText.addElement(new Paragraph(
+                    "Scan this QR to verify the ticket record, booking status, and payment status in SmartTravel.",
+                    smallFont));
+            verificationTable.addCell(verificationText);
+
+            PdfPCell verificationQrCell = createBoxCell();
+            verificationQrCell.setHorizontalAlignment(Element.ALIGN_CENTER);
+            String verificationId = ticket.getVerificationToken() != null && !ticket.getVerificationToken().isBlank()
+                    ? ticket.getVerificationToken() : ticket.getTicketNumber();
+            String verificationUrl = "https://smart-travel-sage.vercel.app/verify-ticket/"
+                    + java.net.URLEncoder.encode(verificationId, java.nio.charset.StandardCharsets.UTF_8);
+            com.lowagie.text.Image verificationQr = com.lowagie.text.Image.getInstance(
+                    QrCodePngGenerator.generate(verificationUrl, 320));
+            verificationQr.scaleToFit(96, 96);
+            verificationQr.setAlignment(Element.ALIGN_CENTER);
+            verificationQrCell.addElement(verificationQr);
+            verificationTable.addCell(verificationQrCell);
+            document.add(verificationTable);
 
             document.close();
             return out.toByteArray();
