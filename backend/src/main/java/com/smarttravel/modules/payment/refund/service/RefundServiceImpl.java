@@ -243,11 +243,11 @@ public class RefundServiceImpl implements RefundService {
             refund.setStatus(RefundStatus.COMPLETED);
             refund.setFailureReason(null);
             refund.setCompletedAt(Instant.now());
-            refund = refundRepository.save(refund);
+            Refund completedRefund = refundRepository.save(refund);
 
-            bookingRepository.findById(refund.getBookingId())
-                    .ifPresent(booking -> sendRefundNotification(refund, booking));
-            return toDto(refund);
+            bookingRepository.findById(completedRefund.getBookingId())
+                    .ifPresent(booking -> sendRefundNotification(completedRefund, booking));
+            return toDto(completedRefund);
         }
 
         if ("failed".equals(status)) {
