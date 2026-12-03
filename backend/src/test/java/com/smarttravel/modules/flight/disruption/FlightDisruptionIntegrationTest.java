@@ -178,7 +178,8 @@ class FlightDisruptionIntegrationTest {
         // 8. Verify Refund was generated
         RefundResponse refund = refundService.getRefundByBookingId(bookingId, userId, false);
         assertThat(refund).isNotNull();
-        assertThat(refund.getStatus()).isEqualTo(RefundStatus.COMPLETED);
+        // External refund creation is asynchronous; mark COMPLETED only after Razorpay's refund webhook.
+        assertThat(refund.getStatus()).isEqualTo(RefundStatus.PROCESSING);
 
         // 9. Verify Notifications recorded
         var notifs = notificationService.getUserNotifications(userId, PageRequest.of(0, 10));
