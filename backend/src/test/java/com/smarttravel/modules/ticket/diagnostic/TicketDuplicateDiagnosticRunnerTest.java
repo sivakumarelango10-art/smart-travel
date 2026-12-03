@@ -129,10 +129,10 @@ class TicketDuplicateDiagnosticRunnerTest {
         // 2. Now verify that the unique index can be built cleanly
         try {
             mongoTemplate.indexOps("tickets").ensureIndex(
-                    new Index().on("bookingId", Sort.Direction.ASC).unique().named("bookingId_1")
+                    new Index().on("bookingId", Sort.Direction.ASC).unique().named("idx_ticket_booking_id")
             );
             mongoTemplate.indexOps("tickets").ensureIndex(
-                    new Index().on("ticketNumber", Sort.Direction.ASC).unique().named("ticketNumber_1")
+                    new Index().on("ticketNumber", Sort.Direction.ASC).unique().named("idx_ticket_number_unique")
             );
             log.info("SUCCESS: Unique index on 'bookingId' and 'ticketNumber' created and verified on MongoDB!");
         } catch (Exception ex) {
