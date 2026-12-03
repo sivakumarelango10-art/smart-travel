@@ -187,13 +187,9 @@ class RefundServiceTest {
             r.setId("rfnd-retry-1");
             return r;
         });
-        when(refundRepository.findById("rfnd-retry-1")).thenAnswer(i -> {
-            // Return the same saved PROCESSING refund on retry.
-            return refundRepository.findFirstByPaymentIdOrderByCreatedAtDesc("pay-1");
-        });
-        when(refundRepository.findFirstByPaymentIdOrderByCreatedAtDesc("pay-1")).thenAnswer(i -> {
-            return Optional.ofNullable(savedRefund.get());
-        });
+        when(refundRepository.findById("rfnd-retry-1")).thenAnswer(i -> Optional.ofNullable(savedRefund.get()));
+        when(refundRepository.findFirstByPaymentIdOrderByCreatedAtDesc("pay-1"))
+                .thenAnswer(i -> Optional.ofNullable(savedRefund.get()));
         org.mockito.ArgumentCaptor<String> idempotencyKey = org.mockito.ArgumentCaptor.forClass(String.class);
         when(razorpayPaymentGateway.refundPayment(
                 eq("pay_rzp_123"), eq(519000L), eq("FLIGHT_CANCELLED"), anyString()
@@ -213,8 +209,6 @@ class RefundServiceTest {
         assertThat(first.getStatus()).isEqualTo(RefundStatus.PROCESSING);
 
         Refund persisted = refundRepository.findFirstByPaymentIdOrderByCreatedAtDesc("pay-1").orElseThrow();
-        savedRefund.set(persisted);
-        when(refundRepository.findById("rfnd-retry-1")).thenReturn(Optional.of(persisted));
 
         RefundResponse second = refundService.processRefund(
                 "pay-1",
