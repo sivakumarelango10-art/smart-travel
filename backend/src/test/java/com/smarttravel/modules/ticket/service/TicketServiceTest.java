@@ -180,7 +180,7 @@ class TicketServiceTest {
         when(paymentRepository.findByBookingId("bk-001")).thenReturn(List.of(verifiedPayment));
         when(ticketNumberGenerator.generateTicketNumber()).thenReturn("ST-8K4P2Q7X9Y1Z");
         when(ticketNumberGenerator.generatePassengerTicketNumber(eq("ST-8K4P2Q7X9Y1Z"), eq(1))).thenReturn("ST-8K4P2Q7X9Y1Z-01");
-        when(ticketRepository.save(any(Ticket.class))).thenReturn(existingTicket);
+        when(ticketRepository.save(any(Ticket.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         TicketResponse response = ticketService.issueTicket("bk-001");
 
@@ -188,6 +188,7 @@ class TicketServiceTest {
         assertThat(response.getTicketNumber()).isEqualTo("ST-8K4P2Q7X9Y1Z");
         assertThat(response.getBookingReference()).isEqualTo("ST8K4P2Q");
         assertThat(response.getStatus()).isEqualTo(TicketStatus.ISSUED);
+        assertThat(response.getVerificationToken()).isNotBlank();
         assertThat(response.getPassengers()).hasSize(1);
         assertThat(response.getPassengers().get(0).getETicketNumber()).isEqualTo("ST-8K4P2Q7X9Y1Z-01");
         verify(ticketRepository, times(1)).save(any(Ticket.class));
