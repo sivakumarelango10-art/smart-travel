@@ -38,7 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 6. Rejection of unauthenticated requests to admin resources (/api/v1/admin/**, /v1/admin/**, /admin/**) with HTTP 401.
  * 7. Rejection of customer (non-admin) JWT accessing admin endpoints with HTTP 403 Forbidden.
  */
-@SpringBootTest
+@SpringBootTest(properties = "app.cors.allowed-origins=https://smart-travel-sage.vercel.app")
 @AutoConfigureMockMvc
 class ProductionSecurityEndpointsIntegrationTest {
 
@@ -269,22 +269,25 @@ class ProductionSecurityEndpointsIntegrationTest {
     }
 
     @Test
-    @DisplayName("CORS allows requests and preflights from production Vercel frontend")
-    void testCorsAllowsProductionVercelOrigin() throws Exception {
+    @DisplayName("CORS allows only explicitly configured frontend origins without credentialed cross-origin access")
+    void testCorsAllowsConfiguredOriginWithoutCredentials() throws Exception {
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options("/v1/auth/register")
                         .header("Origin", "https://smart-travel-sage.vercel.app")
                         .header("Access-Control-Request-Method", "POST")
                         .header("Access-Control-Request-Headers", "Content-Type,Authorization"))
                 .andExpect(status().isOk())
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Access-Control-Allow-Origin", "https://smart-travel-sage.vercel.app"))
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Access-Control-Allow-Credentials", "true"));
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Access-Control-Allow-Origin", "https://smart-travel-sage.vercel.app"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .doesNotExist("Access-Control-Allow-Credentials"));
 
-        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options("/api/v1/auth/register")
-                        .header("Origin", "https://smart-travel-sage.vercel.app")
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options("/v1/auth/register")
+                        .header("Origin", "https://untrusted-preview.vercel.app")
                         .header("Access-Control-Request-Method", "POST")
                         .header("Access-Control-Request-Headers", "Content-Type,Authorization"))
-                .andExpect(status().isOk())
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Access-Control-Allow-Origin", "https://smart-travel-sage.vercel.app"));
+                .andExpect(status().isForbidden())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .doesNotExist("Access-Control-Allow-Origin"));
     }
 
     @Test
