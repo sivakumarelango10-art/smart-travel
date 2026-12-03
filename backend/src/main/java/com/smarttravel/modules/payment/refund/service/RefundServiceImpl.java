@@ -87,9 +87,20 @@ public class RefundServiceImpl implements RefundService {
         RefundEligibilityResponse eligibility = refundEligibilityService.checkPaymentRefundEligibility(paymentId, reason);
         if (!eligibility.isEligible()) {
             if (eligibility.isAlreadyRefunded() && eligibility.getExistingRefundId() != null) {
-                log.info("Payment ID: {} already refunded. Returning existing refund: {}", paymentId, eligibility.getExistingRefundId());
                 Refund existing = refundRepository.findById(eligibility.getExistingRefundId())
                         .orElseThrow(() -> new ResourceNotFoundException("Refund", "id", eligibility.getExistingRefundId()));
+                if (existing.getStatus() == RefundStatus.PROCESSING || existing.getStatus() == RefundStatus.REQUESTED) {
+                    log.info("Reusing persisted refund idempotency key for payment ID: {}, refund: {}",
+                            paymentId, existing.getRefundNumber());
+                    if (existing.getStatus() == RefundStatus.REQUESTED) {
+                        refundStateMachine.validateTransition(RefundStatus.REQUESTED, RefundStatus.PROCESSING);
+                        existing.setStatus(RefundStatus.PROCESSING);
+                        existing.setProcessedAt(Instant.now());
+                        existing = refundRepository.save(existing);
+                    }
+                    return submitRefund(existing, booking);
+                }
+                log.info("Payment ID: {} already has a terminal refund record: {}", paymentId, existing.getId());
                 return toDto(existing);
             }
             throw new BadRequestException("Payment is not eligible for refund: " + eligibility.getReason());
@@ -125,36 +136,83 @@ public class RefundServiceImpl implements RefundService {
         refund.setProcessedAt(Instant.now());
         refund = refundRepository.save(refund);
 
-        // 4. Call Payment Gateway Abstraction
-        try {
-            RazorpayRefundDto gatewayRes = razorpayPaymentGateway.refundPayment(
-                    payment.getRazorpayPaymentId() != null ? payment.getRazorpayPaymentId() : paymentId,
-                    amountPaise,
-                    reason.name()
-            );
+        return submitRefund(refund, booking);
+    }
 
-            // 5. Transition to COMPLETED
-            refundStateMachine.validateTransition(refund.getStatus(), RefundStatus.COMPLETED);
-            refund.setStatus(RefundStatus.COMPLETED);
-            refund.setGatewayRefundId(gatewayRes.getId());
-            refund.setCompletedAt(Instant.now());
-            refund = refundRepository.save(refund);
-
-            log.info("Refund {} successfully completed via gateway for payment ID: {} (Gateway Ref: {})",
-                    refundNumber, paymentId, gatewayRes.getId());
-
-            // 6. Notify Customer
-            sendRefundNotification(refund, booking);
-
-        } catch (Exception ex) {
-            log.error("Refund processing failed for payment ID: {}: {}", paymentId, ex.getMessage(), ex);
+    /**
+     * Submits or retries the exact same refund request using the persisted refund number
+     * as Razorpay's idempotency key. A timeout is an unknown outcome, not a definite
+     * failure: keep the record PROCESSING so the next attempt reuses the same key.
+     */
+    private RefundResponse submitRefund(Refund refund, Booking booking) {
+        String providerPaymentId = refund.getRazorpayPaymentId();
+        if (providerPaymentId == null || providerPaymentId.isBlank()) {
+            refund.setFailureReason("A captured Razorpay payment ID is unavailable; manual review is required.");
             refund.setStatus(RefundStatus.FAILED);
-            refund.setFailureReason(ex.getMessage());
-            refund = refundRepository.save(refund);
-            throw new BadRequestException("Gateway refund processing failed: " + ex.getMessage());
+            return toDto(refundRepository.save(refund));
         }
 
-        return toDto(refund);
+        try {
+            RazorpayRefundDto gatewayRes = razorpayPaymentGateway.refundPayment(
+                    providerPaymentId,
+                    refund.getAmountPaise(),
+                    refund.getReason() != null ? refund.getReason().name() : "REFUND",
+                    refund.getRefundNumber()
+            );
+
+            if (gatewayRes == null || gatewayRes.getId() == null || gatewayRes.getId().isBlank()) {
+                refund.setFailureReason("Razorpay did not return a refund ID; the same idempotency key will be reused on retry.");
+                return toDto(refundRepository.save(refund));
+            }
+            if (gatewayRes.getAmount() != refund.getAmountPaise()
+                    || (gatewayRes.getPaymentId() != null
+                    && !providerPaymentId.equals(gatewayRes.getPaymentId()))) {
+                refund.setGatewayRefundId(gatewayRes.getId());
+                refund.setFailureReason("Razorpay refund response did not match the requested payment and amount; manual review is required.");
+                return toDto(refundRepository.save(refund));
+            }
+
+            refund.setGatewayRefundId(gatewayRes.getId());
+            String providerStatus = gatewayRes.getStatus() != null
+                    ? gatewayRes.getStatus().trim().toLowerCase(java.util.Locale.ROOT)
+                    : "pending";
+
+            if ("processed".equals(providerStatus)) {
+                refundStateMachine.validateTransition(refund.getStatus(), RefundStatus.COMPLETED);
+                refund.setStatus(RefundStatus.COMPLETED);
+                refund.setFailureReason(null);
+                refund.setCompletedAt(Instant.now());
+                refund = refundRepository.save(refund);
+                log.info("Refund {} completed by Razorpay for payment ID: {} (Gateway Ref: {})",
+                        refund.getRefundNumber(), refund.getPaymentId(), gatewayRes.getId());
+                sendRefundNotification(refund, booking);
+                return toDto(refund);
+            }
+
+            if ("failed".equals(providerStatus)) {
+                refundStateMachine.validateTransition(refund.getStatus(), RefundStatus.FAILED);
+                refund.setStatus(RefundStatus.FAILED);
+                refund.setFailureReason("Razorpay reports that the refund failed.");
+                refund.setCompletedAt(Instant.now());
+                return toDto(refundRepository.save(refund));
+            }
+
+            // 'pending', simulated 'created', and future provider statuses remain PROCESSING.
+            // Re-submissions use the same X-Refund-Idempotency key and identical body.
+            refund.setFailureReason(null);
+            refund.setCompletedAt(null);
+            refund = refundRepository.save(refund);
+            log.info("Refund {} remains PROCESSING at Razorpay (status: {})",
+                    refund.getRefundNumber(), providerStatus);
+            return toDto(refund);
+        } catch (Exception ex) {
+            log.error("Refund submission outcome is uncertain for refund {}: {}",
+                    refund.getRefundNumber(), ex.getMessage(), ex);
+            refund.setFailureReason(
+                    "Razorpay has not confirmed the refund outcome. Retry this same refund; its original idempotency key will be reused."
+            );
+            return toDto(refundRepository.save(refund));
+        }
     }
 
     @Override
