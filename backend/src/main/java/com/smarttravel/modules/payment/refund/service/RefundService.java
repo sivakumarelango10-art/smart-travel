@@ -35,6 +35,15 @@ public interface RefundService {
     List<RefundResponse> processDisruptionRefundsForFlight(String flightId, RefundReason reason, String initiatedBy);
 
     /**
+     * Applies Razorpay's final asynchronous refund status to the matching local refund.
+     *
+     * @param gatewayRefundId Razorpay refund ID
+     * @param gatewayStatus Provider status from the signed refund webhook
+     * @return Updated refund details
+     */
+    RefundResponse applyGatewayRefundStatus(String gatewayRefundId, String gatewayStatus);
+
+    /**
      * Retrieves refund details by refund ID.
      *
      * @param refundId Refund MongoDB ID
