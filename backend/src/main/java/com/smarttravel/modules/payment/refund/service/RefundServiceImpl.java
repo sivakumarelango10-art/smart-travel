@@ -197,6 +197,14 @@ public class RefundServiceImpl implements RefundService {
                 return toDto(refundRepository.save(refund));
             }
 
+            if ("reversed".equals(providerStatus)) {
+                refundStateMachine.validateTransition(refund.getStatus(), RefundStatus.REVERSED);
+                refund.setStatus(RefundStatus.REVERSED);
+                refund.setFailureReason("Razorpay reports that the refund was reversed.");
+                refund.setCompletedAt(Instant.now());
+                return toDto(refundRepository.save(refund));
+            }
+
             // 'pending', simulated 'created', and future provider statuses remain PROCESSING.
             // Re-submissions use the same X-Refund-Idempotency key and identical body.
             refund.setFailureReason(null);
@@ -229,7 +237,8 @@ public class RefundServiceImpl implements RefundService {
                 ? gatewayStatus.trim().toLowerCase(java.util.Locale.ROOT)
                 : "";
 
-        if (refund.getStatus() == RefundStatus.COMPLETED || refund.getStatus() == RefundStatus.FAILED) {
+        if (refund.getStatus() == RefundStatus.COMPLETED || refund.getStatus() == RefundStatus.FAILED
+                || refund.getStatus() == RefundStatus.REVERSED) {
             // Provider webhook delivery is at-least-once; never regress an already terminal record.
             return toDto(refund);
         }
@@ -254,6 +263,14 @@ public class RefundServiceImpl implements RefundService {
             refundStateMachine.validateTransition(refund.getStatus(), RefundStatus.FAILED);
             refund.setStatus(RefundStatus.FAILED);
             refund.setFailureReason("Razorpay reports that the refund failed.");
+            refund.setCompletedAt(Instant.now());
+            return toDto(refundRepository.save(refund));
+        }
+
+        if ("reversed".equals(status)) {
+            refundStateMachine.validateTransition(refund.getStatus(), RefundStatus.REVERSED);
+            refund.setStatus(RefundStatus.REVERSED);
+            refund.setFailureReason("Razorpay reports that the refund was reversed.");
             refund.setCompletedAt(Instant.now());
             return toDto(refundRepository.save(refund));
         }
