@@ -113,6 +113,99 @@ class PaymentWebhookServiceTest {
     }
 
     @Test
+    @DisplayName("Handle Webhook: order.paid extracts payment details and uses provider event ID header")
+    void testOrderPaidUsesProviderEventIdAndNestedPaymentEntity() {
+        String json = """
+                {
+                  "event": "order.paid",
+                  "contains": ["payment", "order"],
+                  "payload": {
+                    "payment": {
+                      "entity": {
+                        "id": "pay_order_paid_1",
+                        "order_id": "order_order_paid_1",
+                        "amount": 575000,
+                        "currency": "INR",
+                        "status": "captured"
+                      }
+                    },
+                    "order": {
+                      "entity": {
+                        "id": "order_order_paid_1",
+                        "amount_paid": 575000,
+                        "currency": "INR",
+                        "status": "paid"
+                      }
+                    }
+                  }
+                }
+                """;
+        byte[] payload = json.getBytes(StandardCharsets.UTF_8);
+        when(webhookVerifier.verifyWebhookSignature(payload, "valid_sig")).thenReturn(true);
+        when(webhookVerifier.calculatePayloadHash(payload)).thenReturn("order-paid-hash");
+        when(webhookEventRepository.findByEventId("evt_header_1")).thenReturn(Optional.empty());
+        when(webhookEventRepository.findFirstByRazorpayOrderIdAndEventTypeAndProcessingStatus(
+                "order_order_paid_1", "order.paid", WebhookProcessingStatus.PROCESSED)).thenReturn(Optional.empty());
+        when(reconciliationService.reconcilePaymentSuccess(
+                "order_order_paid_1", "pay_order_paid_1", 575000L, "INR", "order.paid"))
+                .thenReturn(Payment.builder().paymentStatus(PaymentStatus.VERIFIED).build());
+        when(webhookEventRepository.save(any(PaymentWebhookEvent.class))).thenAnswer(i -> i.getArgument(0));
+
+        PaymentWebhookEvent event = webhookService.handleWebhook(payload, "valid_sig", "evt_header_1");
+
+        assertThat(event.getEventId()).isEqualTo("evt_header_1");
+        assertThat(event.getRazorpayOrderId()).isEqualTo("order_order_paid_1");
+        assertThat(event.getRazorpayPaymentId()).isEqualTo("pay_order_paid_1");
+        assertThat(event.getProcessingStatus()).isEqualTo(WebhookProcessingStatus.PROCESSED);
+        verify(reconciliationService).reconcilePaymentSuccess(
+                "order_order_paid_1", "pay_order_paid_1", 575000L, "INR", "order.paid");
+    }
+
+    @Test
+    @DisplayName("Handle Webhook: a failed prior event record is reused when provider retries the event")
+    void testRetryReusesExistingFailedEventRecord() {
+        String json = """
+                {
+                  "event": "payment.captured",
+                  "payload": {
+                    "payment": {
+                      "entity": {
+                        "id": "pay_retry_1",
+                        "order_id": "order_retry_1",
+                        "amount": 10000,
+                        "currency": "INR"
+                      }
+                    }
+                  }
+                }
+                """;
+        byte[] payload = json.getBytes(StandardCharsets.UTF_8);
+        PaymentWebhookEvent previous = PaymentWebhookEvent.builder()
+                .eventId("evt_retry_1")
+                .eventType("payment.captured")
+                .processingStatus(WebhookProcessingStatus.FAILED)
+                .processingError("temporary database issue")
+                .build();
+
+        when(webhookVerifier.verifyWebhookSignature(payload, "valid_sig")).thenReturn(true);
+        when(webhookVerifier.calculatePayloadHash(payload)).thenReturn("retry-hash");
+        when(webhookEventRepository.findByEventId("evt_retry_1")).thenReturn(Optional.of(previous));
+        when(webhookEventRepository.findFirstByRazorpayOrderIdAndEventTypeAndProcessingStatus(
+                "order_retry_1", "payment.captured", WebhookProcessingStatus.PROCESSED)).thenReturn(Optional.empty());
+        when(reconciliationService.reconcilePaymentSuccess(
+                "order_retry_1", "pay_retry_1", 10000L, "INR", "payment.captured"))
+                .thenReturn(Payment.builder().paymentStatus(PaymentStatus.VERIFIED).build());
+        when(webhookEventRepository.save(any(PaymentWebhookEvent.class))).thenAnswer(i -> i.getArgument(0));
+
+        PaymentWebhookEvent event = webhookService.handleWebhook(payload, "valid_sig", "evt_retry_1");
+
+        assertThat(event).isSameAs(previous);
+        assertThat(event.getProcessingStatus()).isEqualTo(WebhookProcessingStatus.PROCESSED);
+        assertThat(event.getProcessingError()).isNull();
+        assertThat(event.getPayloadHash()).isEqualTo("retry-hash");
+    }
+
+    @Test
     @DisplayName("Handle Webhook: payment.failed event reconciles failure and records PROCESSED event")
     void testHandleWebhook_PaymentFailed_Success() {
         String json = """
