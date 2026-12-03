@@ -369,12 +369,30 @@ public class AuthServiceImpl implements AuthService {
             return;
         }
 
-        // Require re-authentication before destructive account deletion.
-        if (user.getPasswordHash() == null || user.getPasswordHash().isBlank()
-                || request == null || request.getPassword() == null || request.getPassword().isBlank()
+        // Require provider-appropriate re-authentication before destructive account deletion.
+        if (user.getAuthProvider() == com.smarttravel.modules.user.model.AuthProvider.GOOGLE) {
+            if (request == null || request.getGoogleCredential() == null
+                    || request.getGoogleCredential().isBlank() || googleTokenVerifier == null) {
+                throw new UnauthorizedException("A fresh Google sign-in is required to delete this account.");
+            }
+
+            com.smarttravel.modules.auth.dto.GoogleTokenPayload identity =
+                    googleTokenVerifier.verify(request.getGoogleCredential());
+            boolean sameGoogleIdentity = identity != null
+                    && identity.emailVerified()
+                    && user.getGoogleSubject() != null
+                    && user.getGoogleSubject().equals(identity.subject())
+                    && normalizeEmail(user.getEmail()).equals(normalizeEmail(identity.email()));
+
+            if (!sameGoogleIdentity) {
+                log.warn("Account deletion rejected: Google re-authentication did not match the linked identity for user ID: {}", userId);
+                throw new UnauthorizedException("Google re-authentication failed. Sign in with the Google account linked to this profile.");
+            }
+        } else if (request == null || request.getPassword() == null || request.getPassword().isBlank()
+                || user.getPasswordHash() == null || user.getPasswordHash().isBlank()
                 || !passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
             log.warn("Account deletion rejected: password re-authentication failed for user ID: {}", userId);
-            throw new BadRequestException("Current password is required to delete this account.");
+            throw new UnauthorizedException("Current password is required to delete this account.");
         }
 
         // Securely anonymize user data while preserving audit-safe entity references
