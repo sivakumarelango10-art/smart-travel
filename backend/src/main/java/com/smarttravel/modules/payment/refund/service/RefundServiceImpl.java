@@ -237,9 +237,10 @@ public class RefundServiceImpl implements RefundService {
                 ? gatewayStatus.trim().toLowerCase(java.util.Locale.ROOT)
                 : "";
 
-        if (refund.getStatus() == RefundStatus.COMPLETED || refund.getStatus() == RefundStatus.FAILED
-                || refund.getStatus() == RefundStatus.REVERSED) {
-            // Provider webhook delivery is at-least-once; never regress an already terminal record.
+        if (refund.getStatus() == RefundStatus.REVERSED || refund.getStatus() == RefundStatus.FAILED
+                || (refund.getStatus() == RefundStatus.COMPLETED && !"reversed".equals(status))) {
+            // Provider webhook delivery is at-least-once; only a later explicit reversal
+            // may move a previously completed refund to REVERSED.
             return toDto(refund);
         }
 
