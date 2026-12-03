@@ -11,3 +11,5 @@ smarttravel:
   payment:
     razorpay:
       allow-simulated: true
+      enabled: false
+      webhook-secret: test-only-webhook-secret-change-me
