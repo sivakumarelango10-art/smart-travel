@@ -8,6 +8,7 @@ import {
   DeleteAccountRequest
 } from '../types/api';
 import { authService } from '../services/authService';
+import { flightStatusWebSocketManager } from '../services/flightStatusWebSocketManager';
 
 interface AuthContextType {
   user: User | null;
@@ -41,6 +42,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // Token invalid/expired, clear state
         authService.logout();
         setUser(null);
+        flightStatusWebSocketManager.refreshAuthentication();
       }
     } else {
       setUser(null);
@@ -56,6 +58,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     };
     initAuth();
+
+    const handleUnauthorized = () => {
+      setUser(null);
+      flightStatusWebSocketManager.refreshAuthentication();
+    };
+    window.addEventListener('auth:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('auth:unauthorized', handleUnauthorized);
   }, []);
 
   const login = async (credentials: LoginRequest) => {
@@ -64,6 +73,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw new Error(res.message || 'Authentication failed. Please check your credentials.');
     }
     setUser(res.data.user);
+    flightStatusWebSocketManager.refreshAuthentication();
     // Asynchronously refresh full profile details in background without delaying navigation
     authService.getProfile().then((profRes) => {
       if (profRes.success && profRes.data) {
@@ -80,6 +90,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw new Error(res.message || 'Google authentication failed. Please try again.');
     }
     setUser(res.data.user);
+    flightStatusWebSocketManager.refreshAuthentication();
     // Asynchronously refresh full profile details in background without delaying navigation
     authService.getProfile().then((profRes) => {
       if (profRes.success && profRes.data) {
@@ -117,11 +128,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const deleteAccount = async (data?: DeleteAccountRequest): Promise<void> => {
     await authService.deleteAccount(data);
     setUser(null);
+    flightStatusWebSocketManager.refreshAuthentication();
   };
 
   const logout = () => {
     authService.logout();
     setUser(null);
+    flightStatusWebSocketManager.refreshAuthentication();
   };
 
   const isAdmin = user?.roles?.includes('ROLE_ADMIN') || user?.roles?.includes('ADMIN') || false;
