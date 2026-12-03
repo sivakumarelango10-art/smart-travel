@@ -189,19 +189,12 @@ public class RazorpayStandardCheckoutController {
                     "error", "Razorpay service temporarily unavailable"
             ));
         } catch (Exception ex) {
-            log.error("Unexpected error creating Razorpay order: {}", ex.getMessage());
-            // High-fidelity fallback for offline sandbox/mocking
-            String fallbackOrderId = "order_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14);
-            Map<String, Object> fallback = new HashMap<>();
-            fallback.put("order_id", fallbackOrderId);
-            fallback.put("orderId", fallbackOrderId);
-            fallback.put("amount", request.getAmount());
-            fallback.put("currency", targetCurrency);
-            fallback.put("key_id", keyId);
-            fallback.put("keyId", keyId);
-            fallback.put("receipt", receipt);
-            fallback.put("status", "created");
-            return ResponseEntity.status(HttpStatus.CREATED).body(fallback);
+            // A synthetic order must never be reported as a real provider order.
+            log.error("Unexpected error creating Razorpay order; refusing a synthetic success response", ex);
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of(
+                    "success", false,
+                    "error", "Razorpay order creation is temporarily unavailable"
+            ));
         }
     }
 
