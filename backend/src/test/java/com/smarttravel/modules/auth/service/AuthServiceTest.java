@@ -372,9 +372,11 @@ class AuthServiceTest {
         SecurityContextHolder.getContext().setAuthentication(auth);
 
         when(userRepository.findById("user-123")).thenReturn(Optional.of(sampleUser));
+        when(passwordEncoder.matches("Travel2026!Secure", sampleUser.getPasswordHash())).thenReturn(true);
         when(userRepository.save(any(User.class))).thenReturn(sampleUser);
 
-        com.smarttravel.modules.auth.dto.DeleteAccountRequest deleteReq = new com.smarttravel.modules.auth.dto.DeleteAccountRequest(null, "No longer needed");
+        com.smarttravel.modules.auth.dto.DeleteAccountRequest deleteReq =
+                new com.smarttravel.modules.auth.dto.DeleteAccountRequest("Travel2026!Secure", "No longer needed");
         authService.deleteAccount(deleteReq);
 
         assertEquals(AccountStatus.DELETED, sampleUser.getAccountStatus());
@@ -382,6 +384,80 @@ class AuthServiceTest {
         assertEquals("Deleted User", sampleUser.getFullName());
         assertNull(sampleUser.getPhoneNumber());
 
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    @DisplayName("12b. Google-only account deletion requires a fresh matching Google identity token")
+    void testDeleteGoogleAccountWithFreshGoogleCredential() {
+        sampleUser.setAuthProvider(com.smarttravel.modules.user.model.AuthProvider.GOOGLE);
+        sampleUser.setGoogleSubject("google-subject-123");
+
+        UserPrincipal principal = UserPrincipal.create(sampleUser);
+        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
+                principal, null, principal.getAuthorities()
+        );
+        SecurityContextHolder.getContext().setAuthentication(auth);
+
+        when(userRepository.findById("user-123")).thenReturn(Optional.of(sampleUser));
+        when(googleTokenVerifier.verify("fresh-google-token")).thenReturn(
+                new com.smarttravel.modules.auth.dto.GoogleTokenPayload(
+                        "google-subject-123",
+                        "alice@smarttravel.com",
+                        true,
+                        "Alice Wonderland",
+                        "Alice",
+                        "Wonderland",
+                        null
+                )
+        );
+        when(userRepository.save(any(User.class))).thenReturn(sampleUser);
+
+        com.smarttravel.modules.auth.dto.DeleteAccountRequest deleteReq =
+                com.smarttravel.modules.auth.dto.DeleteAccountRequest.builder()
+                        .reason("No longer needed")
+                        .googleCredential("fresh-google-token")
+                        .build();
+        authService.deleteAccount(deleteReq);
+
+        assertEquals(AccountStatus.DELETED, sampleUser.getAccountStatus());
+        verify(passwordEncoder, never()).matches(anyString(), anyString());
+        verify(googleTokenVerifier).verify("fresh-google-token");
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    @DisplayName("12c. Google-only account deletion rejects credentials for another Google identity")
+    void testDeleteGoogleAccountRejectsMismatchedGoogleSubject() {
+        sampleUser.setAuthProvider(com.smarttravel.modules.user.model.AuthProvider.GOOGLE);
+        sampleUser.setGoogleSubject("google-subject-123");
+
+        UserPrincipal principal = UserPrincipal.create(sampleUser);
+        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
+                principal, null, principal.getAuthorities()
+        );
+        SecurityContextHolder.getContext().setAuthentication(auth);
+
+        when(userRepository.findById("user-123")).thenReturn(Optional.of(sampleUser));
+        when(googleTokenVerifier.verify("another-google-token")).thenReturn(
+                new com.smarttravel.modules.auth.dto.GoogleTokenPayload(
+                        "different-subject",
+                        "alice@smarttravel.com",
+                        true,
+                        "Alice Wonderland",
+                        "Alice",
+                        "Wonderland",
+                        null
+                )
+        );
+
+        com.smarttravel.modules.auth.dto.DeleteAccountRequest deleteReq =
+                com.smarttravel.modules.auth.dto.DeleteAccountRequest.builder()
+                        .googleCredential("another-google-token")
+                        .build();
+        assertThrows(UnauthorizedException.class, () -> authService.deleteAccount(deleteReq));
+
+        verify(userRepository, never()).save(any(User.class));
         SecurityContextHolder.clearContext();
     }
 
