@@ -2,45 +2,42 @@
 
 ## Scope and verification status
 
-This branch contains initial security hardening based on a source inspection of the current `main` snapshot. It is not a certification that the application is vulnerability-free.
+This is a targeted security remediation branch, not a certification that the full application is vulnerability-free. The review concentrated on authentication/session handling, CORS, WebSocket authorization, payment creation/verification, webhook processing, dependency hygiene and account deletion. A literal line-by-line review of every file in the repository has not been completed.
 
-## Applied changes
+## Changes applied on this branch
 
-- Restrict backend CORS patterns to localhost development origins plus explicit configured origins. Broad Vercel wildcard origin matching has been removed.
-- Disable credentialed CORS because the current frontend sends bearer tokens in the Authorization header and does not require cross-origin cookies.
-- Add HSTS with a one-year max-age and subdomains. Deploy only behind HTTPS; do not use HSTS on local HTTP development.
-- Document the current browser token storage risk and the recommended coordinated migration to HttpOnly, Secure, SameSite refresh-token cookies.
+- Restrict HTTP CORS and WebSocket handshake origins to explicit configured origins plus localhost development origins. Remove broad `*.vercel.app` wildcard matching and disable credentialed CORS while the SPA continues using bearer Authorization headers.
+- Add HSTS, frame denial, content-type protection and a strict referrer policy.
+- Reject refresh-token JWTs on protected HTTP and STOMP connections. Reject access tokens for disabled or locked accounts.
+- Add server-side STOMP authorization: private notification subscriptions must match the authenticated user's ID, admins are explicitly authorized, and client-to-broker `SEND` operations and unknown/private destinations are rejected. Public catalogue topics are explicitly allow-listed.
+- Require provider-appropriate re-authentication for account deletion: current password for local accounts; a fresh verified Google ID token matching the stored Google subject and normalized email for Google-only accounts.
+- Remove the hard-coded webhook signing-secret fallback. Webhook signature verification requires the dedicated webhook secret; simulated webhook signatures are restricted to explicit non-production profiles.
+- Require live Razorpay credentials for production payment orders and refunds. Do not report synthetic orders/refunds as real provider successes. Development simulations use visibly marked test IDs and a non-production profile gate.
+- Disable legacy direct order/verification endpoints that accepted caller-supplied amounts or marked signatures verified without booking ownership/reconciliation. Customer payment operations must use the authenticated booking-linked `/api/v1/payments/orders` and `/api/v1/payments/verify` APIs.
+- Harden webhook reconciliation: use the raw signed request bytes, accept Razorpay's `X-Razorpay-Event-Id` for event deduplication, parse the payment details nested inside `order.paid`, reuse failed audit records on provider retries, reject unmatched/mismatched/unauthorized captures, and return a retryable 5xx when reconciliation fails.
+- Handle the documented payment event order where a failed attempt can later be captured after a customer retries. Only the `FAILED → VERIFIED` recovery transition is permitted; a late payment on an expired/cancelled booking remains a manual-review conflict.
+- Update frontend dependencies and lockfile. The lockfile remediation job reported zero npm vulnerabilities, and the frontend install, audit, type-check and production build passed on a prior branch snapshot. Subsequent frontend changes still require the latest CI run to pass.
+- Add Dependabot update configuration and CI jobs for Maven verification, npm audit/build, dependency review and CodeQL. Workflow concurrency cancels obsolete runs on newer commits.
 
 ## High-priority remaining work
 
-1. **Token storage migration:** the frontend currently stores access and refresh JWTs in localStorage/sessionStorage. Any successful XSS can read them. Move refresh tokens to Secure, HttpOnly, SameSite cookies, keep access tokens short-lived, rotate refresh tokens, and revoke sessions server-side. This requires backend and frontend API contract changes and regression tests.
-2. **JWT type enforcement:** validate access-token type on protected API requests, not only signature and expiry. Ensure refresh tokens cannot be accepted as access tokens.
-3. **Refresh-token lifecycle:** persist a hashed refresh-token identifier or token-family record, rotate on use, detect reuse, and revoke on logout/password change/account suspension.
-4. **Credential rotation:** review repository history and deployment environment variables for any credentials ever committed. Rotate any exposed keys (Razorpay, MongoDB, JWT, Google, Gemini, VAPID) in their issuing dashboards. Removing a value from the current tree does not revoke it.
-5. **Dependency remediation:** run the committed npm lockfile through `npm audit` and Maven dependency scanning; update to supported patched dependency lines while validating compatibility. Do not blindly change framework major versions.
-6. **Rate limiting:** enforce server-side throttling for login, registration, Google login, password reset, refresh, payment order creation and public verification endpoints.
-7. **WebSocket authorization:** authorize the principal's user ID against notification destinations; do not trust client-supplied user IDs.
-8. **Admin RBAC:** audit every admin controller/service for method-level authorization and ensure no alias route bypasses the same checks.
-9. **Payments:** verify webhook signatures against raw request bytes, enforce idempotency, verify payment amount/currency/order ownership, and prevent replay.
-10. **Uploads:** validate file type by content, size limits, image re-encoding, path normalization and storage access.
-11. **Build verification:** CI runs Maven verify and npm audit + production build. Resolve all findings reported by these commands before merge.
+1. **Browser token storage:** the frontend still stores access and refresh JWTs in `localStorage`/`sessionStorage`. A successful XSS can read them. Move refresh tokens to Secure, HttpOnly, SameSite cookies with CSRF protection, keep access tokens short-lived, and coordinate HTTP/WebSocket authentication changes.
+2. **Refresh-token lifecycle:** persist hashed refresh-token families, rotate on use, detect reuse, and revoke sessions on logout, password change, account suspension/deletion and credential reset. Current refresh JWTs are still stateless and cannot be revoked individually.
+3. **Rate limiting:** add distributed throttling for login, registration, Google login, password reset, token refresh, payment order creation, webhook handling and public verification/AI endpoints. Use a shared store or edge WAF rather than relying only on in-memory counters.
+4. **Upload hardening:** the review-media service checks declared content type, magic bytes and size/path constraints, but it still needs image decode/re-encoding, decoded-dimension/pixel limits and storage outside any executable/static web root.
+5. **Secrets and history:** review Git history and deployment settings for credentials ever committed. Rotate any exposed JWT, MongoDB, Razorpay, Google, Gemini and VAPID credentials in their issuing dashboards. Removing a value from the current tree does not revoke it.
+6. **Runtime configuration:** explicitly set `SPRING_PROFILES_ACTIVE=prod`, `CORS_ALLOWED_ORIGINS`, `JWT_SECRET`, MongoDB credentials, Razorpay API credentials and the dedicated `RAZORPAY_WEBHOOK_SECRET` in the production environment. Keep simulated payments disabled in production.
+7. **Dependency/security alerts:** confirm the repository's Dependabot, secret-scanning and CodeQL alert pages in GitHub. The current connector could not retrieve the repository's existing alert lists, so alert counts and remediation of historical alerts are not independently verified.
+8. **Full-source review:** complete a separate line-by-line review of all controllers, service methods, validation boundaries, database queries, serializers, scheduled jobs, external integrations and infrastructure configuration.
 
-## Operational settings to complete in GitHub
+## GitHub and deployment settings still requiring owner-side verification
 
 - Enable Dependabot alerts and security updates.
 - Enable secret scanning and push protection.
-- Configure branch protection/rulesets for `main`: require pull requests, required CI checks, no force pushes and no deletion.
-- Require at least one review for future external contributions.
-- Enable automatic security updates only after reviewing lockfile changes.
+- Configure branch protection/rulesets for `main`: require pull requests, successful required checks, no force pushes and no branch deletion.
+- Confirm Render's `CORS_ALLOWED_ORIGINS` contains the exact production frontend origin(s), not wildcard origins.
+- Verify Vercel/Render production deployment health after the merge and run a live payment/webhook test using Razorpay test credentials before enabling live mode.
 
-## Important
+## Verification discipline
 
-This report records source-level review and intended controls. It does not claim that tests, build, dependency audit, secret-history scans, live deployment verification, or GitHub Security alerts were executed by this connector.
-
-## Review notes added after deeper inspection
-
-- The customer notification controller scopes feed/read operations using the authenticated principal. The admin retry path needs an explicit admin-only check at its controller boundary and must not be reachable through a normal customer route.
-- WebSocket endpoint origin checks are not a substitute for destination-level authorization. User-specific subscriptions should use Spring user destinations (or a strict inbound subscription interceptor) and derive the destination identity from the authenticated principal rather than trusting a client-supplied user ID.
-- Review media storage currently checks a declared content type and magic bytes. For production hardening, re-encode images using a maintained image decoder, enforce decoded dimensions/pixel count, and store outside any executable/static web root. File extension and magic-byte checks alone do not eliminate polyglot/decompression risks.
-- Razorpay webhook event processing currently catches reconciliation failures and persists a FAILED audit record. Confirm Razorpay retry behavior and implement a controlled replay worker; also enforce a body-size limit before parsing and ensure amount/currency/order binding is revalidated in the reconciliation service.
-- The frontend bearer/refresh JWTs remain readable by JavaScript. The note in api.ts is documentation only; it does not remove the XSS token theft risk.
+A check only counts as passed when its result is visible for the exact commit being reviewed. Earlier green runs do not prove later commits are passing. The final merge should wait for the latest Maven tests, frontend audit/build, dependency review and CodeQL results. No secrets or provider credentials should be placed in this report.
