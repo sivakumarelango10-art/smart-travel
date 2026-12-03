@@ -3,9 +3,11 @@ package com.smarttravel.modules.payment.webhook;
 import com.smarttravel.modules.payment.config.RazorpayProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
+import org.springframework.core.env.StandardEnvironment;
+import org.springframework.stereotype.Component;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -28,9 +30,18 @@ public class RazorpayWebhookVerifier {
     private final RazorpayProperties razorpayProperties;
     private final Environment environment;
 
+    @Autowired
     public RazorpayWebhookVerifier(RazorpayProperties razorpayProperties, Environment environment) {
         this.razorpayProperties = razorpayProperties;
         this.environment = environment;
+    }
+
+    /**
+     * Backward-compatible constructor for isolated unit tests and non-Spring callers.
+     * It deliberately has no active development profile, so simulation remains disabled.
+     */
+    public RazorpayWebhookVerifier(RazorpayProperties razorpayProperties) {
+        this(razorpayProperties, new StandardEnvironment());
     }
 
     /**
@@ -106,16 +117,10 @@ public class RazorpayWebhookVerifier {
         if (razorpayProperties.getWebhookSecret() != null && !razorpayProperties.getWebhookSecret().isBlank()) {
             return razorpayProperties.getWebhookSecret();
         }
-        if (razorpayProperties.getKeySecret() != null && !razorpayProperties.getKeySecret().isBlank()) {
-            log.warn("RAZORPAY_WEBHOOK_SECRET is not configured; falling back to RAZORPAY_KEY_SECRET for webhook verification.");
-            return razorpayProperties.getKeySecret();
-        }
-        // Never use a hardcoded fallback signing secret. Mock-mode tests must provide
-        // an explicit test secret or use the simulated signature path above.
-        if (!razorpayProperties.isEnabled()
-                && environment.acceptsProfiles(Profiles.of("dev", "test", "local-mongo"))) {
-            return null;
-        }
+        // Razorpay webhooks must use their separately configured webhook secret.
+        // The API key secret is not a safe substitute for this signing key.
+        // Never use a hardcoded fallback signing secret. Mock-mode tests use the
+        // simulated signature path above only in explicit non-production profiles.
         log.error("Neither RAZORPAY_WEBHOOK_SECRET nor RAZORPAY_KEY_SECRET is configured in live production mode. Webhook verification will fail.");
         return null;
     }
