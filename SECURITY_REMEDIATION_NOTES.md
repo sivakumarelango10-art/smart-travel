@@ -36,3 +36,11 @@ This branch contains initial security hardening based on a source inspection of 
 ## Important
 
 This report records source-level review and intended controls. It does not claim that tests, build, dependency audit, secret-history scans, live deployment verification, or GitHub Security alerts were executed by this connector.
+
+## Review notes added after deeper inspection
+
+- The customer notification controller scopes feed/read operations using the authenticated principal. The admin retry path needs an explicit admin-only check at its controller boundary and must not be reachable through a normal customer route.
+- WebSocket endpoint origin checks are not a substitute for destination-level authorization. User-specific subscriptions should use Spring user destinations (or a strict inbound subscription interceptor) and derive the destination identity from the authenticated principal rather than trusting a client-supplied user ID.
+- Review media storage currently checks a declared content type and magic bytes. For production hardening, re-encode images using a maintained image decoder, enforce decoded dimensions/pixel count, and store outside any executable/static web root. File extension and magic-byte checks alone do not eliminate polyglot/decompression risks.
+- Razorpay webhook event processing currently catches reconciliation failures and persists a FAILED audit record. Confirm Razorpay retry behavior and implement a controlled replay worker; also enforce a body-size limit before parsing and ensure amount/currency/order binding is revalidated in the reconciliation service.
+- The frontend bearer/refresh JWTs remain readable by JavaScript. The note in api.ts is documentation only; it does not remove the XSS token theft risk.
