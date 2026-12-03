@@ -369,12 +369,12 @@ public class AuthServiceImpl implements AuthService {
             return;
         }
 
-        // Optional password verification if supplied
-        if (request != null && request.getPassword() != null && !request.getPassword().isBlank()) {
-            if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
-                log.warn("Account deletion rejected: Incorrect password verification for user ID: {}", userId);
-                throw new BadRequestException("Invalid password provided for account deletion.");
-            }
+        // Require re-authentication before destructive account deletion.
+        if (user.getPasswordHash() == null || user.getPasswordHash().isBlank()
+                || request == null || request.getPassword() == null || request.getPassword().isBlank()
+                || !passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
+            log.warn("Account deletion rejected: password re-authentication failed for user ID: {}", userId);
+            throw new BadRequestException("Current password is required to delete this account.");
         }
 
         // Securely anonymize user data while preserving audit-safe entity references
