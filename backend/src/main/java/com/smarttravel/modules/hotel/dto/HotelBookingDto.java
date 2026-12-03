@@ -131,7 +131,8 @@ public class HotelBookingDto {
             String cancellationReason,
             BigDecimal refundAmount,
             Instant createdAt,
-            Instant updatedAt
+            Instant updatedAt,
+            String verificationToken
     ) {}
 
     public record CancelHotelBookingRequest(

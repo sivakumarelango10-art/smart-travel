@@ -15,6 +15,8 @@ public interface TicketRepository extends MongoRepository<Ticket, String> {
 
     Optional<Ticket> findByTicketNumber(String ticketNumber);
 
+    Optional<Ticket> findByVerificationToken(String verificationToken);
+
     Optional<Ticket> findByBookingId(String bookingId);
 
     Optional<Ticket> findByBookingReference(String bookingReference);

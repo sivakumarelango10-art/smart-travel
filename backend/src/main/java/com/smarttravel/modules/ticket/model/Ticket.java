@@ -34,6 +34,9 @@ public class Ticket {
     @Indexed(unique = true)
     private String ticketNumber;
 
+    @Indexed(unique = true, sparse = true)
+    private String verificationToken;
+
     @Indexed(unique = true)
     private String bookingId;
 
@@ -156,6 +159,7 @@ public class Ticket {
     public static class Builder {
         private String id;
         private String ticketNumber;
+        private String verificationToken;
         private String bookingId;
         private String bookingReference;
         private String userId;
@@ -194,6 +198,11 @@ public class Ticket {
 
         public Builder ticketNumber(String ticketNumber) {
             this.ticketNumber = ticketNumber;
+            return this;
+        }
+
+        public Builder verificationToken(String verificationToken) {
+            this.verificationToken = verificationToken;
             return this;
         }
 
@@ -348,13 +357,15 @@ public class Ticket {
         }
 
         public Ticket build() {
-            return new Ticket(id, ticketNumber, bookingId, bookingReference, userId, userEmail,
+            Ticket ticket = new Ticket(id, ticketNumber, bookingId, bookingReference, userId, userEmail,
                     flightId, flightNumber, airline, airlineCode, aircraftModel,
                     departureAirport, arrivalAirport, departureTime, arrivalTime,
                     durationMinutes, cabinClass, passengerCount, passengers, fareBreakdown,
                     totalAmount, currency, status, paymentId, razorpayPaymentId,
                     issuedAt, cancelledAt, cancellationReason, pdfGenerated, pdfGeneratedAt,
                     createdAt, updatedAt);
+            ticket.setVerificationToken(verificationToken);
+            return ticket;
         }
     }
 
@@ -373,6 +384,9 @@ public class Ticket {
     public void setTicketNumber(String ticketNumber) {
         this.ticketNumber = ticketNumber;
     }
+
+    public String getVerificationToken() { return verificationToken; }
+    public void setVerificationToken(String verificationToken) { this.verificationToken = verificationToken; }
 
     public String getBookingId() {
         return bookingId;

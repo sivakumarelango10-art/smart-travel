@@ -3,6 +3,7 @@ package com.smarttravel.modules.hotel.service;
 import com.smarttravel.common.exception.BadRequestException;
 import com.smarttravel.common.exception.ForbiddenException;
 import com.smarttravel.common.exception.ResourceNotFoundException;
+import com.smarttravel.common.security.QrVerificationTokenGenerator;
 import com.smarttravel.modules.booking.model.BookingStatus;
 import com.smarttravel.modules.hotel.dto.HotelBookingDto;
 import com.smarttravel.modules.hotel.model.Hotel;
@@ -119,6 +120,7 @@ public class HotelBookingServiceImpl implements HotelBookingService {
             HotelBooking booking = HotelBooking.builder()
                     .id("hbk-" + UUID.randomUUID().toString().substring(0, 8))
                     .bookingReference(reference)
+                    .verificationToken(QrVerificationTokenGenerator.generate())
                     .userId(userId)
                     .userEmail(userEmail)
                     .hotelId(hotel.getId())
@@ -386,7 +388,8 @@ public class HotelBookingServiceImpl implements HotelBookingService {
                 b.getCancellationReason(),
                 b.getRefundAmount(),
                 b.getCreatedAt(),
-                b.getUpdatedAt()
+                b.getUpdatedAt(),
+                b.getVerificationToken()
         );
     }
 }

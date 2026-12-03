@@ -31,6 +31,9 @@ public class HotelBooking {
     @Indexed(unique = true)
     private String bookingReference;
 
+    @Indexed(unique = true, sparse = true)
+    private String verificationToken;
+
     @Indexed
     private String userId;
 
@@ -119,6 +122,7 @@ public class HotelBooking {
 
         public Builder id(String id) { b.id = id; return this; }
         public Builder bookingReference(String bookingReference) { b.bookingReference = bookingReference; return this; }
+        public Builder verificationToken(String verificationToken) { b.verificationToken = verificationToken; return this; }
         public Builder userId(String userId) { b.userId = userId; return this; }
         public Builder userEmail(String userEmail) { b.userEmail = userEmail; return this; }
         public Builder hotelId(String hotelId) { b.hotelId = hotelId; return this; }
@@ -167,6 +171,9 @@ public class HotelBooking {
 
     public String getBookingReference() { return bookingReference; }
     public void setBookingReference(String bookingReference) { this.bookingReference = bookingReference; }
+
+    public String getVerificationToken() { return verificationToken; }
+    public void setVerificationToken(String verificationToken) { this.verificationToken = verificationToken; }
 
     public String getUserId() { return userId; }
     public void setUserId(String userId) { this.userId = userId; }
