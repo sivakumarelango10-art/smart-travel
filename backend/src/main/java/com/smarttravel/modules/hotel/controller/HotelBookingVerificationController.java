@@ -29,7 +29,10 @@ public class HotelBookingVerificationController {
     /** Limited compatibility lookup for vouchers printed before opaque QR tokens were introduced. */
     @GetMapping("/by-reference/{reference}")
     public ResponseEntity<ApiResponse<HotelVerification>> verifyLegacyReference(@PathVariable String reference) {
-        HotelBooking booking = repository.findByBookingReference(reference.toUpperCase()).orElse(null);
+        HotelBooking booking = repository.findByBookingReference(reference.toUpperCase())
+                .filter(legacy -> legacy.getVerificationToken() == null
+                        || legacy.getVerificationToken().isBlank())
+                .orElse(null);
         return ResponseEntity.ok(ApiResponse.success("Hotel reservation verification result", map(booking)));
     }
 

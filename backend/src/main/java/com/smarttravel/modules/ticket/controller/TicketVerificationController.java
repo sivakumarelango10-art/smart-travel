@@ -33,8 +33,11 @@ public class TicketVerificationController {
 
     @GetMapping("/{token}")
     public ResponseEntity<ApiResponse<TicketVerification>> verify(@PathVariable String token) {
-        Ticket ticket = ticketRepository.findByVerificationToken(token)
-                .or(() -> ticketRepository.findByTicketNumber(token)).orElse(null);
+        Ticket ticket = ticketRepository.findByVerificationToken(token).orElseGet(() ->
+                ticketRepository.findByTicketNumber(token)
+                        .filter(legacy -> legacy.getVerificationToken() == null
+                                || legacy.getVerificationToken().isBlank())
+                        .orElse(null));
         if (ticket == null) {
             return ResponseEntity.ok(ApiResponse.success("Ticket verification result",
                     new TicketVerification(false, "No matching ticket was found.", null, null,

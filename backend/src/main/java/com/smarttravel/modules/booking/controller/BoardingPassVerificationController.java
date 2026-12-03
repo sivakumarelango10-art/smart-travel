@@ -59,11 +59,14 @@ public class BoardingPassVerificationController {
 
         Optional<BoardingPass> pass = boardingPassRepository.findByVerificationToken(token);
         if (pass.isEmpty()) {
-            // Backward compatibility for older passes; never fall back to a booking reference.
-            pass = boardingPassRepository.findByBoardingPassNumber(token);
+            // Only records created before opaque tokens were introduced may use the legacy pass number.
+            Optional<BoardingPass> legacy = boardingPassRepository.findByBoardingPassNumber(token)
+                    .filter(candidate -> candidate.getVerificationToken() == null
+                            || candidate.getVerificationToken().isBlank());
+            pass = legacy;
         }
         if (pass.isEmpty()) {
-            return rejected("Unknown boarding-pass token", "REJECTED");
+            return rejected("Unknown or retired boarding-pass token", "REJECTED");
         }
 
         BoardingPass bp = pass.get();
