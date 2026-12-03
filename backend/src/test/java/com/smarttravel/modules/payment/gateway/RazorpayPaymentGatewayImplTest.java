@@ -11,6 +11,8 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RazorpayPaymentGatewayImplTest {
@@ -40,17 +42,82 @@ class RazorpayPaymentGatewayImplTest {
     }
 
     @Test
-    @DisplayName("Explicitly enabled demo signatures are accepted in the prod profile")
-    void testSimulatedSignatureAcceptedInProdWhenExplicitlyEnabled() {
+    @DisplayName("Simulated payment signatures are rejected in the prod profile even when explicitly enabled")
+    void testSimulatedSignatureAlwaysRejectedInProd() {
         RazorpayProperties props = new RazorpayProperties(true, "rzp_test_dummyKey", "dummy_test_secret_123", "INR");
         MockEnvironment env = new MockEnvironment();
         env.setActiveProfiles("prod");
         RazorpayPaymentGatewayImpl gateway = new RazorpayPaymentGatewayImpl(props, env);
         ReflectionTestUtils.setField(gateway, "allowSimulated", true);
 
-        assertTrue(gateway.verifyPaymentSignature("order_123", "mock_pay_123", "mock_sig_123"));
-        assertTrue(gateway.verifyPaymentSignature("order_123", "sim_123", "sim_sig_123"));
-        assertFalse(gateway.verifyPaymentSignature("order_123", "pay_123", "not_a_demo_signature"));
+        assertFalse(gateway.verifyPaymentSignature("order_123", "mock_pay_123", "mock_sig_123"));
+        assertFalse(gateway.verifyPaymentSignature("order_123", "sim_123", "sim_sig_123"));
+    }
+
+    @Test
+    @DisplayName("Simulated signatures are allowed only in an explicit development profile")
+    void testSimulatedSignatureAcceptedInDevOnly() {
+        RazorpayProperties props = new RazorpayProperties(false, "", "", "INR");
+        MockEnvironment env = new MockEnvironment();
+        env.setActiveProfiles("dev");
+        RazorpayPaymentGatewayImpl gateway = new RazorpayPaymentGatewayImpl(props, env);
+        ReflectionTestUtils.setField(gateway, "allowSimulated", true);
+
+        assertTrue(gateway.verifyPaymentSignature("order_test_123", "pay_test_123", "test_sig_123"));
+    }
+
+    @Test
+    @DisplayName("Order creation fails closed in production when live credentials are missing")
+    void testOrderCreationFailsClosedInProd() {
+        RazorpayProperties props = new RazorpayProperties(false, "", "", "INR");
+        MockEnvironment env = new MockEnvironment();
+        env.setActiveProfiles("prod");
+        RazorpayPaymentGatewayImpl gateway = new RazorpayPaymentGatewayImpl(props, env);
+        ReflectionTestUtils.setField(gateway, "allowSimulated", true);
+
+        assertThrows(IllegalStateException.class,
+                () -> gateway.createOrder("booking-123", 25000L, "INR", java.util.Map.of()));
+    }
+
+    @Test
+    @DisplayName("Development order simulation uses an explicitly marked test order ID")
+    void testOrderSimulationRequiresDevProfile() {
+        RazorpayProperties props = new RazorpayProperties(false, "", "", "INR");
+        MockEnvironment env = new MockEnvironment();
+        env.setActiveProfiles("dev");
+        RazorpayPaymentGatewayImpl gateway = new RazorpayPaymentGatewayImpl(props, env);
+        ReflectionTestUtils.setField(gateway, "allowSimulated", true);
+
+        var order = gateway.createOrder("booking-123", 25000L, "INR", java.util.Map.of());
+        assertNotNull(order.getId());
+        assertTrue(order.getId().startsWith("order_test_"));
+    }
+
+    @Test
+    @DisplayName("Refund creation fails closed in production when live credentials are missing")
+    void testRefundFailsClosedInProd() {
+        RazorpayProperties props = new RazorpayProperties(false, "", "", "INR");
+        MockEnvironment env = new MockEnvironment();
+        env.setActiveProfiles("prod");
+        RazorpayPaymentGatewayImpl gateway = new RazorpayPaymentGatewayImpl(props, env);
+        ReflectionTestUtils.setField(gateway, "allowSimulated", true);
+
+        assertThrows(IllegalStateException.class,
+                () -> gateway.refundPayment("pay_12345", 10000L, "customer request"));
+    }
+
+    @Test
+    @DisplayName("Refund simulation is marked created, never processed, in an explicit development profile")
+    void testRefundSimulationIsNotMarkedProcessed() {
+        RazorpayProperties props = new RazorpayProperties(false, "", "", "INR");
+        MockEnvironment env = new MockEnvironment();
+        env.setActiveProfiles("dev");
+        RazorpayPaymentGatewayImpl gateway = new RazorpayPaymentGatewayImpl(props, env);
+        ReflectionTestUtils.setField(gateway, "allowSimulated", true);
+
+        var refund = gateway.refundPayment("pay_12345", 10000L, "customer request");
+        assertTrue(refund.getId().startsWith("rfnd_test_"));
+        assertTrue("created".equals(refund.getStatus()));
     }
 
     @Test
