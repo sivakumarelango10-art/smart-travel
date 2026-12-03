@@ -209,12 +209,15 @@ public class RazorpayPaymentGatewayImpl implements RazorpayPaymentGateway {
     }
 
     @Override
-    public RazorpayRefundDto refundPayment(String paymentId, long amountInPaise, String reason) {
+    public RazorpayRefundDto refundPayment(String paymentId, long amountInPaise, String reason, String idempotencyKey) {
         if (paymentId == null || !paymentId.matches("pay_[A-Za-z0-9_]+")) {
             throw new BadRequestException("A valid Razorpay payment ID is required for refund processing");
         }
         if (amountInPaise <= 0) {
             throw new BadRequestException("Refund amount must be greater than zero");
+        }
+        if (idempotencyKey == null || !idempotencyKey.matches("[A-Za-z0-9_-]{10,128}")) {
+            throw new BadRequestException("A valid persisted refund idempotency key is required");
         }
 
         if (hasLiveCredentials()) {
@@ -222,6 +225,7 @@ public class RazorpayPaymentGatewayImpl implements RazorpayPaymentGateway {
                 HttpHeaders headers = new HttpHeaders();
                 headers.setContentType(MediaType.APPLICATION_JSON);
                 headers.setBasicAuth(properties.getKeyId().trim(), properties.getKeySecret().trim());
+                headers.set("X-Refund-Idempotency", idempotencyKey);
 
                 Map<String, Object> requestBody = new HashMap<>();
                 requestBody.put("amount", amountInPaise);
