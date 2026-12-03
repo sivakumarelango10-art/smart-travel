@@ -225,6 +225,58 @@ class RefundServiceTest {
     }
 
     @Test
+    @DisplayName("Final processed webhook completes a pending refund and notifies its owner")
+    void processedRefundWebhookCompletesAndNotifies() {
+        Refund pending = Refund.builder()
+                .id("refund-1")
+                .refundNumber("RF-123456789ABC")
+                .paymentId("pay-1")
+                .razorpayPaymentId("pay_rzp_123")
+                .bookingId("book-1")
+                .userId("user-1")
+                .amount(BigDecimal.valueOf(5190.00))
+                .amountPaise(519000L)
+                .status(RefundStatus.PROCESSING)
+                .gatewayRefundId("rfnd_gateway_1")
+                .build();
+        when(refundRepository.findByGatewayRefundId("rfnd_gateway_1")).thenReturn(Optional.of(pending));
+        when(refundRepository.save(any(Refund.class))).thenAnswer(i -> i.getArgument(0));
+        when(bookingRepository.findById("book-1")).thenReturn(Optional.of(testBooking));
+
+        RefundResponse result = refundService.applyGatewayRefundStatus("rfnd_gateway_1", "processed");
+
+        assertThat(result.getStatus()).isEqualTo(RefundStatus.COMPLETED);
+        assertThat(result.getFailureReason()).isNull();
+        assertThat(result.getCompletedAt()).isNotNull();
+        verify(notificationService).sendNotification(any());
+    }
+
+    @Test
+    @DisplayName("Final reversed webhook does not mark a refund completed")
+    void reversedRefundWebhookUsesDistinctTerminalState() {
+        Refund pending = Refund.builder()
+                .id("refund-2")
+                .refundNumber("RF-ABCDEFGHIJKL")
+                .paymentId("pay-1")
+                .razorpayPaymentId("pay_rzp_123")
+                .bookingId("book-1")
+                .userId("user-1")
+                .amount(BigDecimal.valueOf(5190.00))
+                .amountPaise(519000L)
+                .status(RefundStatus.PROCESSING)
+                .gatewayRefundId("rfnd_gateway_2")
+                .build();
+        when(refundRepository.findByGatewayRefundId("rfnd_gateway_2")).thenReturn(Optional.of(pending));
+        when(refundRepository.save(any(Refund.class))).thenAnswer(i -> i.getArgument(0));
+
+        RefundResponse result = refundService.applyGatewayRefundStatus("rfnd_gateway_2", "reversed");
+
+        assertThat(result.getStatus()).isEqualTo(RefundStatus.REVERSED);
+        assertThat(result.getFailureReason()).contains("reversed");
+        verify(notificationService, never()).sendNotification(any());
+    }
+
+    @Test
     @DisplayName("Should reject refund when not eligible")
     void shouldRejectIneligibleRefund() {
         RefundEligibilityResponse eligibility = RefundEligibilityResponse.builder()
