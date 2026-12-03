@@ -25,8 +25,6 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         List<String> patterns = new java.util.ArrayList<>();
         patterns.add("http://localhost:*");
-        patterns.add("https://*.vercel.app");
-        patterns.add("https://smart-travel-sage.vercel.app");
         for (String origin : allowedOrigins.split(",")) {
             String trimmed = origin.trim();
             if (!trimmed.isEmpty() && !patterns.contains(trimmed)) {
