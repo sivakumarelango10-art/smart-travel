@@ -1,5 +1,4 @@
 import { Client, IMessage, StompSubscription } from '@stomp/stompjs';
-import SockJS from 'sockjs-client';
 import { API_BASE_URL, WS_BASE_URL } from '../config/constants';
 import { FlightStatusEvent, DynamicPricingEvent, SeatMapUpdateEvent, RoomAvailabilityEvent } from '../types/api';
 
@@ -21,6 +20,7 @@ class FlightStatusWebSocketManager {
   private client: Client | null = null;
   private connected: boolean = false;
   private connectionError: string | null = null;
+  private connectionToken: string | null = null;
 
   // Active status subscribers: Map<flightId, Set<callback>>
   private flightCallbacks: Map<string, Set<FlightStatusCallback>> = new Map();
@@ -53,16 +53,70 @@ class FlightStatusWebSocketManager {
   private reconnectTimeoutId: any = null;
   private isExplicitlyDisconnected: boolean = false;
 
-  private getWsUrl(): string {
-    let base = 'http://localhost:8080';
-    if (WS_BASE_URL) {
-      base = WS_BASE_URL.replace(/\/ws\/?$/i, '');
-    } else if (API_BASE_URL && API_BASE_URL !== '/api') {
-      base = API_BASE_URL.replace(/\/api(\/v1)?\/?$/i, '');
+  private getAccessToken(): string | null {
+    if (typeof window === 'undefined') return null;
+    try {
+      return window.localStorage.getItem('smarttravel_access_token')
+        || window.sessionStorage.getItem('smarttravel_access_token');
+    } catch {
+      return null;
     }
-    // SockJS client requires http/https scheme, never ws/wss
-    const sanitizedBase = base.replace(/^ws:\/\//i, 'http://').replace(/^wss:\/\//i, 'https://');
-    return `${sanitizedBase}/ws`;
+  }
+
+  private getWsUrl(): string {
+    const configuredBase = WS_BASE_URL || API_BASE_URL;
+    const base = configuredBase && configuredBase !== '/api'
+      ? configuredBase
+      : window.location.origin;
+    const url = new URL(base, window.location.origin);
+    url.pathname = '/ws';
+    url.search = '';
+    url.hash = '';
+    url.protocol = url.protocol === 'https:' || url.protocol === 'wss:' ? 'wss:' : 'ws:';
+    return url.toString();
+  }
+
+  private hasActiveConsumers(): boolean {
+    return this.flightCallbacks.size > 0
+      || this.pricingCallbacks.size > 0
+      || this.seatMapCallbacks.size > 0
+      || this.hotelRoomCallbacks.size > 0
+      || this.notificationCallbacks.size > 0
+      || this.connectionListeners.size > 0;
+  }
+
+  private clearStompSubscriptions(): void {
+    this.stompSubscriptions.clear();
+    this.pricingStompSubscriptions.clear();
+    this.seatMapStompSubscriptions.clear();
+    this.hotelRoomStompSubscriptions.clear();
+    this.notificationStompSubscriptions.clear();
+  }
+
+  /**
+   * Reconnects after login/logout so the STOMP CONNECT frame is authenticated
+   * with the current access token. Local callback registrations are retained.
+   */
+  public refreshAuthentication(): void {
+    const nextToken = this.getAccessToken();
+    if (nextToken === this.connectionToken) return;
+
+    const previousClient = this.client;
+    this.disconnect();
+    this.connectionToken = nextToken;
+
+    const restart = () => {
+      if (this.hasActiveConsumers()) {
+        this.isExplicitlyDisconnected = false;
+        this.connect();
+      }
+    };
+
+    if (previousClient) {
+      void previousClient.deactivate().then(restart, restart);
+    } else {
+      restart();
+    }
   }
 
   /**
@@ -75,9 +129,21 @@ class FlightStatusWebSocketManager {
 
     this.isExplicitlyDisconnected = false;
     const wsUrl = this.getWsUrl();
+    const accessToken = this.getAccessToken();
+    this.connectionToken = accessToken;
 
     this.client = new Client({
-      webSocketFactory: () => new SockJS(wsUrl) as any,
+      webSocketFactory: () => new WebSocket(wsUrl),
+      connectHeaders: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      beforeConnect: () => {
+        const currentToken = this.getAccessToken();
+        this.connectionToken = currentToken;
+        if (this.client) {
+          this.client.connectHeaders = currentToken
+            ? { Authorization: `Bearer ${currentToken}` }
+            : {};
+        }
+      },
       heartbeatIncoming: 4000,
       heartbeatOutgoing: 4000,
       reconnectDelay: 0, // Handled custom with bounded exponential backoff
@@ -99,7 +165,7 @@ class FlightStatusWebSocketManager {
       },
       onDisconnect: () => {
         this.connected = false;
-        this.stompSubscriptions.clear();
+        this.clearStompSubscriptions();
         this.notifyConnectionListeners();
         this.scheduleReconnect();
       },
@@ -426,19 +492,25 @@ class FlightStatusWebSocketManager {
         // ignore
       }
     });
-    this.stompSubscriptions.clear();
-
-    this.pricingStompSubscriptions.forEach((sub) => {
-      try {
-        sub.unsubscribe();
-      } catch (e) {
-        // ignore
-      }
+    this.stompSubscriptions.forEach((sub) => {
+      try { sub.unsubscribe(); } catch { /* ignore */ }
     });
-    this.pricingStompSubscriptions.clear();
+    this.pricingStompSubscriptions.forEach((sub) => {
+      try { sub.unsubscribe(); } catch { /* ignore */ }
+    });
+    this.seatMapStompSubscriptions.forEach((sub) => {
+      try { sub.unsubscribe(); } catch { /* ignore */ }
+    });
+    this.hotelRoomStompSubscriptions.forEach((sub) => {
+      try { sub.unsubscribe(); } catch { /* ignore */ }
+    });
+    this.notificationStompSubscriptions.forEach((sub) => {
+      try { sub.unsubscribe(); } catch { /* ignore */ }
+    });
+    this.clearStompSubscriptions();
 
     if (this.client) {
-      this.client.deactivate();
+      void this.client.deactivate();
       this.client = null;
     }
     this.connected = false;
