@@ -43,9 +43,11 @@ public class PaymentWebhookController {
     public ResponseEntity<ApiResponse<PaymentWebhookEvent>> handleRazorpayWebhook(
             @RequestBody byte[] rawPayloadBytes,
             @Parameter(description = "HMAC-SHA256 signature header computed with webhook secret", required = true)
-            @RequestHeader(value = "X-Razorpay-Signature", required = false) String signatureHeader) {
+            @RequestHeader(value = "X-Razorpay-Signature", required = false) String signatureHeader,
+            @RequestHeader(value = "X-Razorpay-Event-Id", required = false) String eventIdHeader) {
 
-        PaymentWebhookEvent processedEvent = paymentWebhookService.handleWebhook(rawPayloadBytes, signatureHeader);
+        PaymentWebhookEvent processedEvent =
+                paymentWebhookService.handleWebhook(rawPayloadBytes, signatureHeader, eventIdHeader);
         if (processedEvent.getProcessingStatus() == WebhookProcessingStatus.FAILED) {
             // Acknowledge only successfully reconciled events. A 5xx response asks
             // Razorpay to retry transient failures instead of silently losing a payment.
