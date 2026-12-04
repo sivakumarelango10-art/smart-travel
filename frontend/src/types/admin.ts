@@ -218,9 +218,16 @@ export interface RefundProcessRequest {
 export interface RefundEligibilityResponse {
   eligible: boolean;
   paymentId: string;
-  reason: RefundReason;
+  /** Human-readable policy rationale returned by the backend. */
+  reason: string;
+  /** Actual enum value to submit when processing an eligible refund. */
+  refundReason?: RefundReason;
   refundableAmount?: number;
-  message?: string;
+  refundableAmountPaise?: number;
+  refundPercentage?: string;
+  policyDescription?: string;
+  alreadyRefunded?: boolean;
+  existingRefundId?: string;
 }
 
 // ─── Health ───────────────────────────────────────────────────────────────────
