@@ -1002,7 +1002,19 @@ export const BookingPage: React.FC = () => {
               state: { booking: createdBooking, tripType, returnDate }
             });
           }}
-          onClose={() => setShowPaymentModal(false)}
+          onClose={async () => {
+            try {
+              const current = await bookingService.getBookingById(createdBooking.id);
+              if (current.data?.status === 'PENDING') {
+                await bookingService.cancelBooking(createdBooking.id, 'Checkout cancelled before payment completed');
+              }
+              setShowPaymentModal(false);
+              setCreatedBooking(null);
+            } catch (err) {
+              console.error('Unable to cancel pending checkout booking:', err);
+              window.alert('Your pending reservation could not be cancelled yet. Please retry so the held seats can be released.');
+            }
+          }}
         />
       )}
     </div>
