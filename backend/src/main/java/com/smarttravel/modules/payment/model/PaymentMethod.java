@@ -6,5 +6,6 @@ package com.smarttravel.modules.payment.model;
 public enum PaymentMethod {
     RAZORPAY,
     STRIPE,
-    PAYPAL
+    PAYPAL,
+    DEMO
 }
