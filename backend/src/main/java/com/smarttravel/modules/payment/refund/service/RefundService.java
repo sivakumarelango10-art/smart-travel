@@ -25,6 +25,13 @@ public interface RefundService {
     RefundResponse processRefund(String paymentId, RefundProcessRequest request, String createdBy);
 
     /**
+     * Creates a persisted, gateway-free refund for a verified demo hotel payment.
+     * The supplied amount must be derived from the server-side hotel cancellation policy.
+     */
+    RefundResponse processDemoHotelRefund(String paymentId, String bookingId, String bookingReference,
+                                          String userId, java.math.BigDecimal amount, String description);
+
+    /**
      * Automatically triggers refunds for all eligible bookings associated with a flight disruption.
      *
      * @param flightId Flight MongoDB ID
