@@ -161,7 +161,6 @@ class HotelPaymentLifecycleTest {
     void testCompleteDemoHotelPayment_ConfirmsBooking() {
         org.springframework.test.util.ReflectionTestUtils.setField(paymentService, "demoPaymentsEnabled", true);
         when(bookingRepository.findById("hbk-101")).thenReturn(Optional.empty());
-        when(bookingRepository.findByBookingReference("HBK-101")).thenReturn(Optional.empty());
         when(hotelBookingRepository.findById("hbk-101")).thenReturn(Optional.of(pendingHotelBooking));
         when(paymentRepository.findFirstByBookingIdAndPaymentStatusIn(eq("hbk-101"), any()))
                 .thenReturn(Optional.empty());
