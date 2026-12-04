@@ -1,18 +1,24 @@
 package com.smarttravel.modules.hotel.controller;
 
+import com.smarttravel.common.exception.BadRequestException;
+import com.smarttravel.common.exception.ResourceNotFoundException;
 import com.smarttravel.common.response.ApiResponse;
 import com.smarttravel.common.security.SecurityUtils;
 import com.smarttravel.common.security.UserPrincipal;
+import com.smarttravel.modules.booking.model.BookingStatus;
 import com.smarttravel.modules.hotel.dto.HotelBookingDto;
 import com.smarttravel.modules.hotel.service.HotelBookingService;
 import com.smarttravel.modules.payment.model.Payment;
 import com.smarttravel.modules.payment.model.PaymentMethod;
+import com.smarttravel.modules.payment.model.PaymentStatus;
 import com.smarttravel.modules.payment.repository.PaymentRepository;
 import com.smarttravel.modules.payment.refund.dto.RefundResponse;
 import com.smarttravel.modules.payment.refund.service.RefundService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -26,6 +32,8 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping({"/api/v1/hotels", "/v1/hotels", "/api/hotels"})
 @Tag(name = "Hotel Bookings", description = "Hotel Room Reservations, Pricing, and Booking Management APIs")
 public class HotelBookingController {
+
+    private static final Logger log = LoggerFactory.getLogger(HotelBookingController.class);
 
     private final HotelBookingService hotelBookingService;
     private final RefundService refundService;
@@ -118,22 +126,87 @@ public class HotelBookingController {
         if (refundService != null && paymentRepository != null
                 && cancelled.refundAmount() != null
                 && cancelled.refundAmount().compareTo(java.math.BigDecimal.ZERO) > 0) {
-            Payment payment = paymentRepository.findFirstByBookingIdOrderByCreatedAtDesc(cancelled.id())
-                    .filter(p -> p.getPaymentMethod() == PaymentMethod.DEMO)
-                    .orElse(null);
-            if (payment != null) {
-                refundService.processDemoHotelRefund(
-                        payment.getId(),
-                        cancelled.id(),
-                        cancelled.bookingReference(),
-                        userId,
-                        cancelled.refundAmount(),
-                        reason
-                );
+            try {
+                Payment payment = paymentRepository.findFirstByBookingIdOrderByCreatedAtDesc(cancelled.id())
+                        .filter(p -> p.getPaymentMethod() == PaymentMethod.DEMO)
+                        .orElse(null);
+                if (payment != null) {
+                    refundService.processDemoHotelRefund(
+                            payment.getId(),
+                            cancelled.id(),
+                            cancelled.bookingReference(),
+                            userId,
+                            cancelled.refundAmount(),
+                            reason
+                    );
+                }
+            } catch (Exception ex) {
+                // Cancellation has already been saved. Do not report the cancellation as
+                // failed just because refund persistence failed; the details endpoint can
+                // safely retry creation using the amount saved on the cancelled booking.
+                log.error("Hotel booking {} was cancelled, but demo refund creation failed. "
+                        + "Refund recovery is available from the booking details screen.",
+                        cancelled.bookingReference(), ex);
             }
         }
 
         return ResponseEntity.ok(ApiResponse.success("Hotel reservation cancelled successfully", cancelled));
+    }
+
+    @Operation(summary = "Ensure Refund Details Exist for a Cancelled Hotel Booking")
+    @PostMapping("/bookings/{id}/refund")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<ApiResponse<RefundResponse>> ensureRefundForBooking(
+            @PathVariable String id,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        String userId = principal != null ? principal.getId() : SecurityUtils.getRequiredCurrentUserId();
+        if (refundService == null || paymentRepository == null) {
+            throw new IllegalStateException("Refund service is not available");
+        }
+
+        // This owner-scoped lookup is the authorization boundary for the request.
+        HotelBookingDto.HotelBookingResponse booking = hotelBookingService.getBookingById(id, userId);
+        if (booking.status() != BookingStatus.CANCELLED) {
+            throw new BadRequestException("Refund details are available only for cancelled hotel bookings");
+        }
+
+        // Prefer the persisted record and make this operation idempotent.
+        try {
+            RefundResponse existing = refundService.getRefundByBookingId(id, userId, false);
+            return ResponseEntity.ok(ApiResponse.success("Hotel refund details retrieved successfully", existing));
+        } catch (ResourceNotFoundException missingRecord) {
+            // Continue only when no booking-scoped refund exists.
+        }
+
+        java.math.BigDecimal refundAmount = booking.refundAmount();
+        if (refundAmount == null || refundAmount.compareTo(java.math.BigDecimal.ZERO) <= 0) {
+            throw new BadRequestException("No monetary refund was recorded for this cancelled hotel booking");
+        }
+
+        Payment payment = paymentRepository.findFirstByBookingIdOrderByCreatedAtDesc(id)
+                .orElseThrow(() -> new BadRequestException("No payment record exists for this cancelled hotel booking"));
+        if (!java.util.Objects.equals(payment.getUserId(), userId)
+                || !java.util.Objects.equals(payment.getBookingReference(), booking.bookingReference())) {
+            throw new ResourceNotFoundException("Payment", "bookingId", id);
+        }
+        if (payment.getPaymentMethod() != PaymentMethod.DEMO) {
+            throw new BadRequestException("No persisted refund record exists. Automatic recovery is currently available only for demo hotel payments.");
+        }
+        if (payment.getPaymentStatus() != PaymentStatus.VERIFIED) {
+            throw new BadRequestException("The hotel payment is not verified; a refund cannot be initiated");
+        }
+
+        // Reuse the server-calculated amount saved at cancellation. Never recalculate
+        // against today's date because that could change the customer's refund tier.
+        RefundResponse recovered = refundService.processDemoHotelRefund(
+                payment.getId(),
+                booking.id(),
+                booking.bookingReference(),
+                userId,
+                refundAmount,
+                booking.cancellationReason()
+        );
+        return ResponseEntity.ok(ApiResponse.success("Hotel refund details retrieved or recovered successfully", recovered));
     }
 
     @Operation(summary = "Get Refund Details for a Hotel Booking")

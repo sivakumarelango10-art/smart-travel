@@ -304,7 +304,7 @@ export const MyBookingsPage: React.FC = () => {
       // already persist demo refund records and use their dedicated booking endpoint.
       const res = bookingType === 'Flight'
         ? await paymentService.ensureRefundForBooking(bookingId)
-        : await hotelService.getRefundByBooking(bookingId);
+        : await hotelService.ensureRefundForBooking(bookingId);
       if (res.success && res.data) {
         setRefundInfo(res.data);
       } else {
@@ -953,18 +953,20 @@ export const MyBookingsPage: React.FC = () => {
                             Cancel Reservation
                           </button>
                         )}
-                        {isCancelled && hb.refundAmount && hb.refundAmount > 0 && (
+                        {isCancelled && (
                           <div className="flex flex-wrap items-center gap-2">
-                            <div className="px-3 py-1.5 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-xs font-bold">
-                              Refund ₹{hb.refundAmount.toLocaleString()}
-                            </div>
+                            {typeof hb.refundAmount === 'number' && hb.refundAmount > 0 && (
+                              <div className="px-3 py-1.5 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-xs font-bold">
+                                Refund ₹{hb.refundAmount.toLocaleString()}
+                              </div>
+                            )}
                             <button
                               type="button"
                               onClick={() => handleViewHotelRefund(hb)}
                               className="px-3.5 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-xs font-bold border border-emerald-500/20 flex items-center gap-1.5 transition cursor-pointer"
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
-                              <span>View Refund Status</span>
+                              <span>{typeof hb.refundAmount === 'number' && hb.refundAmount > 0 ? 'View Refund Status' : 'Check Refund Details'}</span>
                             </button>
                           </div>
                         )}

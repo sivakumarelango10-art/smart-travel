@@ -22,6 +22,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -203,6 +204,33 @@ class HotelBookingServiceTest {
 
         assertThat(res.status()).isEqualTo(BookingStatus.CANCELLED);
         assertThat(res.refundAmount()).isEqualByComparingTo("10000.00");
+    }
+
+    @Test
+    @DisplayName("Cancelled hotel refund preview retains the amount calculated at cancellation")
+    void testCancelledRefundPreviewUsesPersistedCancellationAmount() {
+        Instant cancelledAt = Instant.now().minusSeconds(14L * 24 * 60 * 60);
+        HotelBooking cancelled = HotelBooking.builder()
+                .id("hbk-cancelled")
+                .bookingReference("HTL-CANCELLED")
+                .userId("usr-alice")
+                .checkInDate(LocalDate.now().minusDays(4))
+                .checkOutDate(LocalDate.now().minusDays(2))
+                .totalAmount(new BigDecimal("22400.00"))
+                .paymentStatus("PAID")
+                .status(BookingStatus.CANCELLED)
+                .cancelledAt(cancelledAt)
+                .refundAmount(new BigDecimal("22400.00"))
+                .build();
+        when(hotelBookingRepository.findById("hbk-cancelled")).thenReturn(Optional.of(cancelled));
+
+        HotelBookingDto.HotelRefundCalculation preview =
+                hotelBookingService.calculateRefund("hbk-cancelled", "usr-alice");
+
+        assertThat(preview.originalAmount()).isEqualByComparingTo("22400.00");
+        assertThat(preview.refundAmount()).isEqualByComparingTo("22400.00");
+        assertThat(preview.refundPercentage()).isEqualTo(100);
+        assertThat(preview.policyApplied()).contains("recorded at cancellation");
     }
 
     @Test

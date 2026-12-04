@@ -349,6 +349,11 @@ export const hotelService = {
     return response.data;
   },
 
+  async ensureRefundForBooking(id: string): Promise<ApiResponse<RefundDetails>> {
+    const response = await apiClient.post<ApiResponse<RefundDetails>>(`/v1/hotels/bookings/${id}/refund`);
+    return response.data;
+  },
+
   async getRefundPreview(id: string): Promise<import('../types/hotel').HotelRefundCalculation> {
     const response = await apiClient.get<ApiResponse<import('../types/hotel').HotelRefundCalculation>>(
       `/v1/hotels/bookings/${id}/refund-preview`

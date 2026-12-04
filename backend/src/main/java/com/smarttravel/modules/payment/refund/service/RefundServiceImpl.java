@@ -326,7 +326,18 @@ public class RefundServiceImpl implements RefundService {
         // return the existing record instead of creating duplicate refunds.
         Optional<Refund> existing = refundRepository.findFirstByPaymentIdOrderByCreatedAtDesc(paymentId);
         if (existing.isPresent()) {
-            return toDto(existing.get());
+            Refund existingRefund = existing.get();
+            // A payment-scoped idempotency hit must still belong to the same owner
+            // and hotel booking. Do not return another booking's refund on corrupted
+            // or legacy data merely because a payment ID was reused.
+            if (!java.util.Objects.equals(existingRefund.getUserId(), userId)
+                    || (existingRefund.getBookingId() != null
+                    && !java.util.Objects.equals(existingRefund.getBookingId(), bookingId))
+                    || (existingRefund.getBookingReference() != null
+                    && !java.util.Objects.equals(existingRefund.getBookingReference(), bookingReference))) {
+                throw new ResourceNotFoundException("Refund", "paymentId", paymentId);
+            }
+            return toDto(existingRefund);
         }
 
         BigDecimal normalizedAmount = amount.setScale(2, java.math.RoundingMode.UNNECESSARY);
