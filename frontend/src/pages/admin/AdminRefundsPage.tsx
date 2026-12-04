@@ -71,7 +71,7 @@ export const AdminRefundsPage: React.FC = () => {
         reason: processTarget.reason,
         description: `Admin processed refund for booking ${processTarget.bookingReference}`,
       });
-      showToast('success', 'Refund processed', `Refund ${processTarget.refundNumber} has been processed.`);
+      showToast('success', 'Refund request submitted', `Refund ${processTarget.refundNumber} has been submitted. Its status will update as processing is confirmed.`);
       setProcessTarget(null);
       fetchRefunds(page);
     } catch (e: unknown) {
@@ -246,7 +246,7 @@ export const AdminRefundsPage: React.FC = () => {
       <ConfirmModal
         isOpen={!!processTarget}
         title="Process Refund"
-        description={`Process refund of ₹${Number(processTarget?.amount ?? 0).toLocaleString('en-IN')} for booking ${processTarget?.bookingReference}? This will trigger the payment gateway refund.`}
+        description={`Process refund of ₹${Number(processTarget?.amount ?? 0).toLocaleString('en-IN')} for booking ${processTarget?.bookingReference}? Demo payments are simulated without a gateway charge; real payments use their configured payment gateway.`}
         confirmLabel="Process Refund"
         isLoading={processing}
         onConfirm={handleProcessRefund}
