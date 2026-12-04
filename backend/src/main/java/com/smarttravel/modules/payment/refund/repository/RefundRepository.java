@@ -30,6 +30,8 @@ public interface RefundRepository extends MongoRepository<Refund, String> {
 
     List<Refund> findByUserId(String userId);
 
+    List<Refund> findByStatusIn(List<RefundStatus> statuses);
+
     Page<Refund> findByStatus(RefundStatus status, Pageable pageable);
 
     boolean existsByPaymentIdAndStatusIn(String paymentId, List<RefundStatus> statuses);
