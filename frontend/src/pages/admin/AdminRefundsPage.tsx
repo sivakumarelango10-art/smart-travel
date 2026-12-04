@@ -129,7 +129,8 @@ export const AdminRefundsPage: React.FC = () => {
             {eligibility.refundableAmount && (
               <p className="text-sm text-white">Refundable: <span className="font-bold">₹{Number(eligibility.refundableAmount).toLocaleString('en-IN')}</span></p>
             )}
-            {eligibility.message && <p className="text-xs text-slate-400 mt-1">{eligibility.message}</p>}
+            {eligibility.reason && <p className="text-xs text-slate-400 mt-1">{eligibility.reason}</p>}
+            {eligibility.policyDescription && <p className="text-xs text-slate-500 mt-1">{eligibility.policyDescription}</p>}
             {eligibility.eligible && (
               <button
                 onClick={() => {
@@ -142,7 +143,7 @@ export const AdminRefundsPage: React.FC = () => {
                     amount: eligibility.refundableAmount ?? 0,
                     amountPaise: 0,
                     currency: 'INR',
-                    reason: eligibility.reason,
+                    reason: eligibility.refundReason ?? 'CUSTOMER_CANCELLATION',
                     status: 'REQUESTED',
                     requestedAt: new Date().toISOString(),
                   });
