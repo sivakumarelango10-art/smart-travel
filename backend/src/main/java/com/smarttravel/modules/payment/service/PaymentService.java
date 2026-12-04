@@ -32,6 +32,9 @@ public interface PaymentService {
      */
     PaymentResponse verifyPayment(PaymentVerificationRequest request, String userId, String userEmail);
 
+    /** Completes a no-money demo payment after validating booking ownership and state. */
+    PaymentResponse completeDemoPayment(String bookingId, String userId, String userEmail);
+
     /**
      * Retrieves payment details by payment MongoDB ID with ownership enforcement.
      *

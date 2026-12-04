@@ -72,13 +72,13 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   // Escape key handler
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !paymentSuccess) {
+      if (e.key === 'Escape' && !paymentSuccess && !payLoading) {
         onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [paymentSuccess, onClose]);
+  }, [paymentSuccess, payLoading, onClose]);
 
   const formatTimer = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
@@ -112,28 +112,21 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
     setPayLoading(true);
     setError(null);
     try {
-      const activeOrder = await ensureActiveOrder();
-      const mockPayId = `mock_pay_${Date.now()}`;
-      const mockSignature = `mock_sig_${Math.random().toString(36).substring(2)}`;
-
-      const verifyRes = await paymentService.verifyPayment({
-        razorpayOrderId: activeOrder.razorpayOrderId,
-        razorpayPaymentId: mockPayId,
-        razorpaySignature: mockSignature,
-      });
-
-      if (verifyRes.success) {
-        setPaymentSuccess(true);
-        setTimeout(() => {
-          onPaymentSuccess();
-        }, 1200);
-      } else {
-        setOrder(null);
-        setError(verifyRes.message || 'Instant payment verification was declined.');
+      const bookingId = booking.id;
+      if (!bookingId) {
+        throw new Error('Booking reference is missing. Please restart checkout.');
       }
+      const demoRes = await paymentService.completeDemoPayment(bookingId);
+      if (!demoRes.success || demoRes.data?.paymentStatus !== 'VERIFIED') {
+        throw new Error(demoRes.message || 'Demo payment could not be confirmed.');
+      }
+
+      setPaymentSuccess(true);
+      setTimeout(() => {
+        onPaymentSuccess();
+      }, 1200);
     } catch (err: any) {
-      setOrder(null);
-      setError(err.message || 'Instant payment failed');
+      setError(err?.message || 'Instant demo payment failed. Your booking has not been confirmed.');
     } finally {
       setPayLoading(false);
     }
@@ -222,7 +215,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
         animate="visible"
         exit="exit"
         onClick={() => {
-          if (!paymentSuccess) onClose();
+          if (!paymentSuccess && !payLoading) onClose();
         }}
         className="fixed inset-0 bg-black/80 backdrop-blur-md"
       />
@@ -239,7 +232,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
           whileTap={{ scale: 0.9 }}
           type="button"
           onClick={onClose}
-          disabled={paymentSuccess}
+          disabled={paymentSuccess || payLoading}
           className="absolute top-5 right-5 p-2 rounded-xl text-slate-400 hover:text-white bg-[#181A22] hover:bg-[#1F222E] border border-white/10 transition disabled:opacity-30 cursor-pointer z-10"
           aria-label="Close Payment Modal"
         >

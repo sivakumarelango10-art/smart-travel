@@ -41,6 +41,8 @@ smarttravel:
       enabled: true
       fixed-delay-ms: 60000 # Run expiration sweep every 60s
   payment:
+    demo:
+      enabled: ${SMARTTRAVEL_PAYMENT_DEMO_ENABLED:true}
     razorpay:
       enabled: ${RAZORPAY_ENABLED:true}
       # Keep false for real-money deployments. Set true only for the explicitly simulated public demo flow.

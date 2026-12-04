@@ -284,6 +284,40 @@ class PaymentServiceTest {
     }
 
     @Test
+    @DisplayName("Demo payment confirms an owned pending flight booking and records a verified demo payment")
+    void testCompleteDemoPayment_ConfirmsPendingBooking() {
+        org.springframework.test.util.ReflectionTestUtils.setField(paymentService, "demoPaymentsEnabled", true);
+        when(bookingRepository.findById("bk-100")).thenReturn(Optional.of(testBooking));
+        when(paymentRepository.findFirstByBookingIdAndPaymentStatusIn(eq("bk-100"), any()))
+                .thenReturn(Optional.empty());
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(invocation -> {
+            Payment saved = invocation.getArgument(0);
+            saved.setId("demo-payment-1");
+            return saved;
+        });
+
+        PaymentResponse response = paymentService.completeDemoPayment(
+                "bk-100", "user-1", "traveler@smarttravel.com");
+
+        assertThat(response.getPaymentStatus()).isEqualTo(PaymentStatus.VERIFIED);
+        assertThat(response.getPaymentMethod()).isEqualTo(PaymentMethod.DEMO);
+        assertThat(testBooking.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+        verify(bookingRepository).save(testBooking);
+        verify(paymentRepository, org.mockito.Mockito.times(2)).save(any(Payment.class));
+        verify(razorpayGateway, never()).createOrder(anyString(), anyLong(), anyString(), anyMap());
+    }
+
+    @Test
+    @DisplayName("Demo payment is rejected when the feature is disabled")
+    void testCompleteDemoPayment_DisabledByDefault() {
+        assertThatThrownBy(() -> paymentService.completeDemoPayment(
+                "bk-100", "user-1", "traveler@smarttravel.com"))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("disabled");
+        verify(bookingRepository, never()).findById(anyString());
+    }
+
+    @Test
     @DisplayName("Get Payment by ID: Admin can access any payment, User can only access own payment")
     void testGetPaymentById_AccessControl() {
         Payment payment = Payment.builder().id("pay-1").userId("user-1").build();

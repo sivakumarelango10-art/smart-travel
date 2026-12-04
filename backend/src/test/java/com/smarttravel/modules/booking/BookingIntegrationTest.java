@@ -141,7 +141,7 @@ class BookingIntegrationTest {
         assertThat(response).isNotNull();
         assertThat(response.getId()).isNotBlank();
         assertThat(response.getBookingReference()).isNotBlank();
-        assertThat(response.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+        assertThat(response.getStatus()).isEqualTo(BookingStatus.PENDING);
         assertThat(response.getTotalAmount()).isEqualByComparingTo("5750.00");
 
         // Verify retrieval by ID

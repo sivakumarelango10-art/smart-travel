@@ -57,6 +57,9 @@ public class PaymentServiceImpl implements PaymentService {
     private final MongoTemplate mongoTemplate;
     private final NotificationService notificationService;
 
+    @org.springframework.beans.factory.annotation.Value("${smarttravel.payment.demo.enabled:false}")
+    private boolean demoPaymentsEnabled;
+
     @org.springframework.beans.factory.annotation.Autowired
     public PaymentServiceImpl(PaymentRepository paymentRepository,
                               BookingRepository bookingRepository,
@@ -351,6 +354,124 @@ public class PaymentServiceImpl implements PaymentService {
             }
         }
 
+        return paymentMapper.toResponse(savedPayment);
+    }
+
+    @Override
+    public PaymentResponse completeDemoPayment(String bookingId, String userId, String userEmail) {
+        if (!demoPaymentsEnabled) {
+            throw new ConflictException("Demo payments are disabled");
+        }
+        if (bookingId == null || bookingId.isBlank()) {
+            throw new BadRequestException("Booking ID is required");
+        }
+
+        Booking booking = bookingRepository.findById(bookingId).orElse(null);
+        HotelBooking hotelBooking = booking == null && hotelBookingRepository != null
+                ? HotelBookingPaymentSupport.findHotelBookingByIdOrRef(hotelBookingRepository, bookingId).orElse(null)
+                : null;
+        if (booking == null && hotelBooking == null) {
+            throw new ResourceNotFoundException("Booking", "id", bookingId);
+        }
+
+        String resolvedId = booking != null ? booking.getId() : hotelBooking.getId();
+        String ownerId = booking != null ? booking.getUserId() : hotelBooking.getUserId();
+        String reference = booking != null ? booking.getBookingReference() : hotelBooking.getBookingReference();
+        BigDecimal amount = booking != null ? booking.getTotalAmount() : hotelBooking.getTotalAmount();
+        String currency = booking != null ? booking.getCurrency() : hotelBooking.getCurrency();
+        BookingStatus status = booking != null ? booking.getStatus() : hotelBooking.getStatus();
+        Instant expiresAt = booking != null ? booking.getExpiresAt() : hotelBooking.getExpiresAt();
+
+        if (ownerId == null || !ownerId.equals(userId)) {
+            throw new ResourceNotFoundException("Booking", "id", bookingId);
+        }
+
+        Optional<Payment> verified = paymentRepository.findFirstByBookingIdAndPaymentStatusIn(
+                resolvedId, List.of(PaymentStatus.VERIFIED));
+        if (verified.isPresent()) {
+            return paymentMapper.toResponse(verified.get());
+        }
+
+        Optional<Payment> activeDemo = paymentRepository.findFirstByBookingIdAndPaymentStatusIn(
+                        resolvedId, List.of(PaymentStatus.ORDER_CREATED, PaymentStatus.PENDING))
+                .filter(p -> p.getPaymentMethod() == PaymentMethod.DEMO);
+
+        if (status == BookingStatus.CANCELLED || status == BookingStatus.EXPIRED
+                || (expiresAt != null && expiresAt.isBefore(Instant.now()))) {
+            throw new ConflictException("Cannot complete demo payment for a cancelled or expired booking");
+        }
+        if (status != BookingStatus.PENDING && !(status == BookingStatus.CONFIRMED && activeDemo.isPresent())) {
+            throw new ConflictException("Booking is not awaiting payment");
+        }
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BadRequestException("Booking total amount must be greater than zero");
+        }
+
+        Instant now = Instant.now();
+        long amountPaise = amount.multiply(BigDecimal.valueOf(100))
+                .setScale(0, RoundingMode.HALF_UP).longValueExact();
+        Payment payment = activeDemo.orElseGet(() -> Payment.builder()
+                .bookingId(resolvedId)
+                .bookingReference(reference)
+                .userId(userId)
+                .userEmail(userEmail)
+                .razorpayOrderId("demo_order_" + java.util.UUID.randomUUID().toString().replace("-", ""))
+                .razorpayPaymentId("demo_pay_" + java.util.UUID.randomUUID().toString().replace("-", ""))
+                .amount(amount)
+                .amountPaise(amountPaise)
+                .currency(currency == null || currency.isBlank() ? "INR" : currency)
+                .paymentStatus(PaymentStatus.ORDER_CREATED)
+                .paymentMethod(PaymentMethod.DEMO)
+                .description("Demo payment — no real money charged")
+                .createdAt(now)
+                .updatedAt(now)
+                .build());
+
+        // Persist an idempotent demo attempt before changing booking state. If settlement
+        // is interrupted, the same ORDER_CREATED attempt can safely be retried.
+        payment.setUpdatedAt(now);
+        payment = paymentRepository.save(payment);
+
+        if (booking != null && booking.getStatus() == BookingStatus.PENDING) {
+            bookingStateMachine.validateTransition(BookingStatus.PENDING, BookingStatus.CONFIRMED);
+            booking.setStatus(BookingStatus.CONFIRMED);
+            booking.setUpdatedAt(now);
+            bookingRepository.save(booking);
+        } else if (hotelBooking != null) {
+            HotelBookingPaymentSupport.SettlementOutcome outcome = HotelBookingPaymentSupport.confirmHotelBooking(
+                    hotelBooking, payment.getRazorpayOrderId(), payment.getRazorpayPaymentId(),
+                    hotelBookingRepository, mongoTemplate, bookingStateMachine);
+            if (outcome == HotelBookingPaymentSupport.SettlementOutcome.LATE_CONFLICT) {
+                throw new ConflictException("Cannot complete demo payment for a cancelled or expired hotel booking");
+            }
+        }
+
+        paymentStateMachine.validateTransition(payment.getPaymentStatus(), PaymentStatus.VERIFIED);
+        payment.setPaymentStatus(PaymentStatus.VERIFIED);
+        payment.setVerifiedAt(Instant.now());
+        payment.setUpdatedAt(Instant.now());
+        Payment savedPayment = paymentRepository.save(payment);
+
+        if (booking != null) {
+            if (ticketService != null) {
+                try {
+                    ticketService.issueTicket(booking.getId());
+                } catch (Exception ex) {
+                    log.warn("Non-fatal: Demo payment ticket issuance failed for booking {}", booking.getId(), ex);
+                }
+            }
+            if (seatMapService != null) {
+                try {
+                    seatMapService.confirmSeats(booking.getId());
+                } catch (Exception ex) {
+                    log.warn("Non-fatal: Demo payment seat confirmation failed for booking {}", booking.getId(), ex);
+                }
+            }
+        } else {
+            HotelBookingPaymentSupport.notifyHotelConfirmed(hotelBooking, payment.getRazorpayPaymentId(), notificationService);
+        }
+
+        log.info("Demo payment completed for booking {} ({}); no real funds were transferred", resolvedId, reference);
         return paymentMapper.toResponse(savedPayment);
     }
 

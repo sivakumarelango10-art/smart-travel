@@ -64,6 +64,21 @@ public class PaymentController {
                 .body(ApiResponse.success("Payment order created successfully", response));
     }
 
+    @PostMapping("/demo/confirm")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(
+            summary = "Complete a demo payment",
+            description = "Completes an explicitly enabled no-money demo payment for an owned pending flight or hotel booking. The amount is always read from the server-side booking."
+    )
+    public ResponseEntity<ApiResponse<PaymentResponse>> completeDemoPayment(
+            @Valid @RequestBody PaymentOrderCreateRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        String userId = principal != null ? principal.getId() : SecurityUtils.getRequiredCurrentUserId();
+        String userEmail = principal != null ? principal.getEmail() : SecurityUtils.getRequiredCurrentUserEmail();
+        PaymentResponse response = paymentService.completeDemoPayment(request.getBookingId(), userId, userEmail);
+        return ResponseEntity.ok(ApiResponse.success("Demo payment completed successfully (no real money charged)", response));
+    }
+
     @PostMapping("/verify")
     @PreAuthorize("isAuthenticated()")
     @Operation(

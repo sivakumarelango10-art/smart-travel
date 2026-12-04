@@ -181,7 +181,7 @@ class BookingServiceTest {
         assertNotNull(response);
         assertEquals("bk-100", response.getId());
         assertEquals("ST8K4P2Q", response.getBookingReference());
-        assertEquals(BookingStatus.CONFIRMED, response.getStatus());
+        assertEquals(BookingStatus.PENDING, response.getStatus());
         assertEquals(new BigDecimal("5750.00"), response.getTotalAmount());
         assertEquals(1, response.getPassengerCount());
         verify(reservationService).reserveSeats("fl-123", CabinClass.ECONOMY, 1);

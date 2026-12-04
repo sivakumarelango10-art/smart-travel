@@ -47,7 +47,7 @@ public class HotelBookingController {
 
         HotelBookingDto.HotelBookingResponse response = hotelBookingService.createBooking(request, userId, userEmail);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.success("Hotel reservation confirmed successfully", response));
+                .body(ApiResponse.success("Hotel reservation hold created; payment is required to confirm it", response));
     }
 
     @Operation(summary = "Get Authenticated User's Hotel Bookings")

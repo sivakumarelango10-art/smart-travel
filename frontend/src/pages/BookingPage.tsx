@@ -996,13 +996,27 @@ export const BookingPage: React.FC = () => {
       {showPaymentModal && createdBooking && (
         <PaymentModal
           booking={createdBooking}
-          onPaymentSuccess={() => {
+          onPaymentSuccess={async () => {
             setShowPaymentModal(false);
+            // Do not pass the pre-payment PENDING snapshot into the confirmation page.
+            // Let the confirmation page fetch the server's authoritative post-payment state.
             navigate(`/confirmation/${createdBooking.bookingReference}`, {
-              state: { booking: createdBooking, tripType, returnDate }
+              state: { tripType, returnDate }
             });
           }}
-          onClose={() => setShowPaymentModal(false)}
+          onClose={async () => {
+            try {
+              const current = await bookingService.getBookingById(createdBooking.id);
+              if (current.data?.status === 'PENDING') {
+                await bookingService.cancelBooking(createdBooking.id, 'Checkout cancelled before payment completed');
+              }
+              setShowPaymentModal(false);
+              setCreatedBooking(null);
+            } catch (err) {
+              console.error('Unable to cancel pending checkout booking:', err);
+              window.alert('Your pending reservation could not be cancelled yet. Please retry so the held seats can be released.');
+            }
+          }}
         />
       )}
     </div>

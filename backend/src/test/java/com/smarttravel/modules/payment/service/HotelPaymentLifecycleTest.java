@@ -108,7 +108,6 @@ class HotelPaymentLifecycleTest {
     @DisplayName("Hotel Payment Order Creation calculates authoritative server amount and stores order link")
     void testCreatePaymentOrderForHotelBooking_Success() {
         when(bookingRepository.findById("hbk-101")).thenReturn(Optional.empty());
-        when(bookingRepository.findByBookingReference("HBK-101")).thenReturn(Optional.empty());
         when(hotelBookingRepository.findById("hbk-101")).thenReturn(Optional.of(pendingHotelBooking));
         when(paymentRepository.findFirstByBookingIdAndPaymentStatusIn(eq("hbk-101"), any())).thenReturn(Optional.empty());
         when(razorpayGateway.createOrder(eq("HTL-PAY101"), eq(2240000L), eq("INR"), anyMap()))
@@ -136,7 +135,6 @@ class HotelPaymentLifecycleTest {
     @DisplayName("Hotel Payment Order Creation enforces ownership and rejects expired/cancelled holds")
     void testCreatePaymentOrderForHotelBooking_SecurityAndStateGuards() {
         when(bookingRepository.findById("hbk-101")).thenReturn(Optional.empty());
-        when(bookingRepository.findByBookingReference("HBK-101")).thenReturn(Optional.empty());
         when(hotelBookingRepository.findById("hbk-101")).thenReturn(Optional.of(pendingHotelBooking));
 
         // Non-owner rejected with 404
@@ -156,6 +154,32 @@ class HotelPaymentLifecycleTest {
         assertThatThrownBy(() -> paymentService.createPaymentOrder(
                 PaymentOrderCreateRequest.builder().bookingId("hbk-101").build(), "user-alice", "alice@smarttravel.com"))
                 .isInstanceOf(ConflictException.class);
+    }
+
+    @Test
+    @DisplayName("Hotel demo payment confirms only the owned pending reservation")
+    void testCompleteDemoHotelPayment_ConfirmsBooking() {
+        org.springframework.test.util.ReflectionTestUtils.setField(paymentService, "demoPaymentsEnabled", true);
+        when(bookingRepository.findById("hbk-101")).thenReturn(Optional.empty());
+        when(hotelBookingRepository.findById("hbk-101")).thenReturn(Optional.of(pendingHotelBooking));
+        when(paymentRepository.findFirstByBookingIdAndPaymentStatusIn(eq("hbk-101"), any()))
+                .thenReturn(Optional.empty());
+        when(hotelBookingRepository.save(any(HotelBooking.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> {
+            Payment payment = inv.getArgument(0);
+            payment.setId("demo-hotel-payment");
+            return payment;
+        });
+
+        PaymentResponse response = paymentService.completeDemoPayment(
+                "hbk-101", "user-alice", "alice@smarttravel.com");
+
+        assertThat(response.getPaymentStatus()).isEqualTo(PaymentStatus.VERIFIED);
+        assertThat(response.getPaymentMethod()).isEqualTo(com.smarttravel.modules.payment.model.PaymentMethod.DEMO);
+        assertThat(pendingHotelBooking.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+        assertThat(pendingHotelBooking.getPaymentStatus()).isEqualTo("PAID");
+        verify(hotelBookingRepository).save(pendingHotelBooking);
+        verify(razorpayGateway, never()).createOrder(anyString(), anyLong(), anyString(), anyMap());
     }
 
     @Test

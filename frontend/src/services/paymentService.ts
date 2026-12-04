@@ -17,6 +17,11 @@ export const paymentService = {
     return res.data;
   },
 
+  async completeDemoPayment(bookingId: string): Promise<ApiResponse<any>> {
+    const res = await apiClient.post<ApiResponse<any>>('/v1/payments/demo/confirm', { bookingId });
+    return res.data;
+  },
+
   async verifyPayment(request: {
     razorpayOrderId: string;
     razorpayPaymentId: string;
