@@ -262,6 +262,7 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
       }
       await finalizeConfirmedBooking(pendingBooking.id);
     } catch (err: any) {
+      setStep('PAYMENT');
       setBookingError(err?.message || 'Demo payment failed. The hotel reservation has not been confirmed.');
     } finally {
       setSubmitting(false);
