@@ -10,6 +10,9 @@ import com.smarttravel.modules.booking.service.BookingStateMachine;
 import com.smarttravel.modules.hotel.model.HotelBooking;
 import com.smarttravel.modules.hotel.repository.HotelBookingRepository;
 import com.smarttravel.modules.notification.service.NotificationService;
+import com.smarttravel.modules.notification.dto.NotificationSendRequest;
+import com.smarttravel.modules.notification.model.NotificationChannel;
+import com.smarttravel.modules.notification.model.NotificationType;
 import com.smarttravel.modules.payment.config.RazorpayProperties;
 import com.smarttravel.modules.payment.dto.PaymentOrderCreateRequest;
 import com.smarttravel.modules.payment.dto.PaymentOrderResponse;
@@ -352,6 +355,7 @@ public class PaymentServiceImpl implements PaymentService {
                     log.warn("Non-fatal: Error confirming seats during payment verification for booking ID: {}", booking.getId(), ex);
                 }
             }
+            notifyFlightBookingConfirmed(booking, userEmail);
         }
 
         return paymentMapper.toResponse(savedPayment);
@@ -467,12 +471,42 @@ public class PaymentServiceImpl implements PaymentService {
                     log.warn("Non-fatal: Demo payment seat confirmation failed for booking {}", booking.getId(), ex);
                 }
             }
+            notifyFlightBookingConfirmed(booking, userEmail);
         } else {
             HotelBookingPaymentSupport.notifyHotelConfirmed(hotelBooking, payment.getRazorpayPaymentId(), notificationService);
         }
 
         log.info("Demo payment completed for booking {} ({}); no real funds were transferred", resolvedId, reference);
         return paymentMapper.toResponse(savedPayment);
+    }
+
+
+    /** Creates an in-app and email notification after a flight booking is successfully paid. */
+    private void notifyFlightBookingConfirmed(Booking booking, String userEmail) {
+        if (notificationService == null || booking == null || booking.getUserId() == null) {
+            return;
+        }
+        try {
+            String reference = booking.getBookingReference();
+            String recipient = userEmail != null && !userEmail.isBlank() ? userEmail : "";
+            String currency = booking.getCurrency() != null && !booking.getCurrency().isBlank()
+                    ? booking.getCurrency() : "INR";
+            notificationService.sendNotification(NotificationSendRequest.builder()
+                    .userId(booking.getUserId())
+                    .bookingId(booking.getId())
+                    .flightId(booking.getFlightId())
+                    .notificationType(NotificationType.FLIGHT_BOOKING_CONFIRMED)
+                    .channel(NotificationChannel.EMAIL)
+                    .recipient(recipient)
+                    .subject("Flight Booking Confirmed: " + reference)
+                    .content(String.format("Your flight booking (%s) is confirmed. Amount paid: %s %s. Your e-ticket is available in My Bookings.",
+                            reference, currency, booking.getTotalAmount()))
+                    .eventId("flight_conf_" + booking.getId())
+                    .build());
+        } catch (Exception ex) {
+            log.warn("Non-fatal: Failed to dispatch flight confirmation notification for booking {}: {}",
+                    booking.getId(), ex.getMessage());
+        }
     }
 
     @Override
