@@ -116,7 +116,7 @@ export const RefundDetailsModal: React.FC<RefundDetailsModalProps> = ({
               </div>
               <div className="pt-3 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <div className="min-w-0"><span className="block text-slate-500">Refund reference</span><span className="font-mono font-bold text-white break-all">{refund.refundNumber}</span></div>
-                <div className="min-w-0"><span className="block text-slate-500">Reason</span><span className="font-semibold text-slate-200 break-words">{refund.reason?.replaceAll('_', ' ') || 'Not specified'}</span></div>
+                <div className="min-w-0"><span className="block text-slate-500">Reason</span><span className="font-semibold text-slate-200 break-words">{refund.reason?.replace(/_/g, ' ') || 'Not specified'}</span></div>
                 {refund.gatewayRefundId && <div className="min-w-0 sm:col-span-2"><span className="block text-slate-500">Gateway reference</span><span className="font-mono text-slate-200 break-all">{refund.gatewayRefundId}</span></div>}
                 {refund.description && <div className="min-w-0 sm:col-span-2"><span className="block text-slate-500">Details</span><span className="text-slate-200 break-words">{refund.description}</span></div>}
               </div>
