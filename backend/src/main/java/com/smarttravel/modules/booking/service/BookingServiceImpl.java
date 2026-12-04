@@ -264,7 +264,7 @@ public class BookingServiceImpl implements BookingService {
                 .fareBreakdown(fareSnapshot)
                 .totalAmount(fareSnapshot.getTotalAmount())
                 .currency(fareSnapshot.getCurrency())
-                .status(BookingStatus.CONFIRMED)
+                .status(BookingStatus.PENDING)
                 .couponCode(couponCode)
                 .discountAmount(discountAmount)
                 .expiresAt(expiresAt)
