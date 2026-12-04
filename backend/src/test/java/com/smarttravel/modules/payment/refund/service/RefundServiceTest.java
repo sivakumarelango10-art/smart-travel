@@ -1,6 +1,7 @@
 package com.smarttravel.modules.payment.refund.service;
 
 import com.smarttravel.common.exception.BadRequestException;
+import com.smarttravel.common.exception.ResourceNotFoundException;
 import com.smarttravel.modules.booking.model.Booking;
 import com.smarttravel.modules.booking.model.BookingStatus;
 import com.smarttravel.modules.booking.repository.BookingRepository;
@@ -451,6 +452,34 @@ class RefundServiceTest {
         assertThat(result.getId()).isEqualTo("demo-hotel-existing");
         assertThat(result.getStatus()).isEqualTo(RefundStatus.REQUESTED);
         verify(bookingRepository).findById("hotel-1");
+        verify(razorpayPaymentGateway, never()).refundPayment(anyString(), anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Demo hotel idempotency does not return a refund linked to a different booking or owner")
+    void demoHotelRefundRejectsMismatchedExistingRecord() {
+        testPayment.setBookingId("hotel-1");
+        testPayment.setBookingReference("HTL-123ABC");
+        testPayment.setPaymentMethod(PaymentMethod.DEMO);
+        when(paymentRepository.findByIdAndUserId("pay-1", "user-1")).thenReturn(Optional.of(testPayment));
+        when(refundRepository.findFirstByPaymentIdOrderByCreatedAtDesc("pay-1")).thenReturn(Optional.of(
+                Refund.builder()
+                        .id("other-booking-refund")
+                        .refundNumber("RF-OTHER123456")
+                        .paymentId("pay-1")
+                        .bookingId("another-hotel")
+                        .bookingReference("HTL-OTHER")
+                        .userId("another-user")
+                        .amount(new BigDecimal("2500.00"))
+                        .amountPaise(250000L)
+                        .status(RefundStatus.REQUESTED)
+                        .build()));
+
+        assertThatThrownBy(() -> refundService.processDemoHotelRefund(
+                "pay-1", "hotel-1", "HTL-123ABC", "user-1",
+                new BigDecimal("2500.00"), "Retry"))
+                .isInstanceOf(ResourceNotFoundException.class);
+        verify(refundRepository, never()).save(any(Refund.class));
         verify(razorpayPaymentGateway, never()).refundPayment(anyString(), anyLong(), anyString(), anyString());
     }
 

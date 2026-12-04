@@ -248,6 +248,34 @@ public class HotelBookingServiceImpl implements HotelBookingService {
     // ── Internal Helpers ─────────────────────────────────────────────────────────
 
     private HotelBookingDto.HotelRefundCalculation calculateRefundInternal(HotelBooking booking) {
+        // A cancelled booking carries the authoritative amount calculated at the
+        // moment of cancellation. A later preview must not recalculate it against
+        // today's date (which can cross the policy boundary after check-in).
+        if (booking.getStatus() == BookingStatus.CANCELLED && booking.getRefundAmount() != null) {
+            BigDecimal total = booking.getTotalAmount() != null ? booking.getTotalAmount() : BigDecimal.ZERO;
+            BigDecimal savedRefund = booking.getRefundAmount().setScale(2, RoundingMode.HALF_UP);
+            int percentage = total.compareTo(BigDecimal.ZERO) > 0
+                    ? savedRefund.multiply(BigDecimal.valueOf(100))
+                            .divide(total, 0, RoundingMode.HALF_UP).intValue()
+                    : 0;
+            String policy;
+            String timeline;
+            if (savedRefund.compareTo(BigDecimal.ZERO) <= 0) {
+                policy = "Non-refundable (recorded at cancellation)";
+                timeline = "No refund was applicable under the policy at the time of cancellation.";
+                percentage = 0;
+            } else if (savedRefund.compareTo(total) >= 0) {
+                policy = "100% Full Refund (recorded at cancellation)";
+                percentage = 100;
+                timeline = "The refund amount recorded at cancellation will be credited to the original payment method within 3–5 business days.";
+            } else {
+                policy = percentage + "% Partial Refund (recorded at cancellation)";
+                timeline = "The partial refund amount recorded at cancellation will be credited to the original payment method within 3–5 business days.";
+            }
+            return new HotelBookingDto.HotelRefundCalculation(
+                    booking.getBookingReference(), total, savedRefund, percentage, policy, timeline);
+        }
+
         boolean isPaid = booking.getStatus() == BookingStatus.CONFIRMED
                 || "PAID".equalsIgnoreCase(booking.getPaymentStatus())
                 || "COMPLETED".equalsIgnoreCase(booking.getPaymentStatus());
