@@ -340,7 +340,7 @@ class RefundServiceTest {
     }
 
     @Test
-    @DisplayName("Admin retry returns an existing demo hotel refund without invoking the gateway")
+    @DisplayName("Admin retry returns an existing demo hotel refund when no flight booking exists")
     void adminRetryReturnsExistingDemoHotelRefund() {
         testPayment.setBookingId("hotel-1");
         testPayment.setBookingReference("HTL-123ABC");
@@ -370,7 +370,7 @@ class RefundServiceTest {
 
         assertThat(result.getId()).isEqualTo("demo-hotel-existing");
         assertThat(result.getStatus()).isEqualTo(RefundStatus.REQUESTED);
-        verify(bookingRepository, never()).findById(anyString());
+        verify(bookingRepository).findById("hotel-1");
         verify(razorpayPaymentGateway, never()).refundPayment(anyString(), anyLong(), anyString(), anyString());
     }
 
