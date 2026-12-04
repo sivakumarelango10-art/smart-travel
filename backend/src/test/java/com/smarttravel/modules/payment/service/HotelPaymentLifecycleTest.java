@@ -159,6 +159,33 @@ class HotelPaymentLifecycleTest {
     }
 
     @Test
+    @DisplayName("Hotel demo payment confirms only the owned pending reservation")
+    void testCompleteDemoHotelPayment_ConfirmsBooking() {
+        org.springframework.test.util.ReflectionTestUtils.setField(paymentService, "demoPaymentsEnabled", true);
+        when(bookingRepository.findById("hbk-101")).thenReturn(Optional.empty());
+        when(bookingRepository.findByBookingReference("HBK-101")).thenReturn(Optional.empty());
+        when(hotelBookingRepository.findById("hbk-101")).thenReturn(Optional.of(pendingHotelBooking));
+        when(paymentRepository.findFirstByBookingIdAndPaymentStatusIn(eq("hbk-101"), any()))
+                .thenReturn(Optional.empty());
+        when(hotelBookingRepository.save(any(HotelBooking.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> {
+            Payment payment = inv.getArgument(0);
+            payment.setId("demo-hotel-payment");
+            return payment;
+        });
+
+        PaymentResponse response = paymentService.completeDemoPayment(
+                "hbk-101", "user-alice", "alice@smarttravel.com");
+
+        assertThat(response.getPaymentStatus()).isEqualTo(PaymentStatus.VERIFIED);
+        assertThat(response.getPaymentMethod()).isEqualTo(com.smarttravel.modules.payment.model.PaymentMethod.DEMO);
+        assertThat(pendingHotelBooking.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+        assertThat(pendingHotelBooking.getPaymentStatus()).isEqualTo("PAID");
+        verify(hotelBookingRepository).save(pendingHotelBooking);
+        verify(razorpayGateway, never()).createOrder(anyString(), anyLong(), anyString(), anyMap());
+    }
+
+    @Test
     @DisplayName("Hotel Verify Payment transitions booking to CONFIRMED, marks PAID, and dispatches notification")
     void testVerifyHotelPayment_ConfirmsBooking() {
         Payment orderPayment = Payment.builder()
