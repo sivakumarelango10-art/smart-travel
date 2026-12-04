@@ -8,6 +8,7 @@ import com.smarttravel.modules.hotel.service.HotelBookingService;
 import com.smarttravel.modules.payment.model.Payment;
 import com.smarttravel.modules.payment.model.PaymentMethod;
 import com.smarttravel.modules.payment.repository.PaymentRepository;
+import com.smarttravel.modules.payment.refund.dto.RefundResponse;
 import com.smarttravel.modules.payment.refund.service.RefundService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -133,6 +134,20 @@ public class HotelBookingController {
         }
 
         return ResponseEntity.ok(ApiResponse.success("Hotel reservation cancelled successfully", cancelled));
+    }
+
+    @Operation(summary = "Get Refund Details for a Hotel Booking")
+    @GetMapping("/bookings/{id}/refund")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<ApiResponse<RefundResponse>> getRefundForBooking(
+            @PathVariable String id,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        String userId = principal != null ? principal.getId() : SecurityUtils.getRequiredCurrentUserId();
+        if (refundService == null) {
+            throw new IllegalStateException("Refund service is not available");
+        }
+        RefundResponse refund = refundService.getRefundByBookingId(id, userId, false);
+        return ResponseEntity.ok(ApiResponse.success("Hotel refund details retrieved successfully", refund));
     }
 
     @Operation(summary = "Preview Refund Amount for a Hotel Booking")
