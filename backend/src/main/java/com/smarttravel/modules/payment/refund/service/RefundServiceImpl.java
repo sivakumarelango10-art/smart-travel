@@ -246,7 +246,8 @@ public class RefundServiceImpl implements RefundService {
         Payment payment = paymentRepository.findByIdAndUserId(paymentId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment", "id", paymentId));
 
-        if (!bookingId.equals(payment.getBookingId())) {
+        if (!bookingId.equals(payment.getBookingId())
+                || !java.util.Objects.equals(bookingReference, payment.getBookingReference())) {
             throw new ResourceNotFoundException("Payment", "bookingId", bookingId);
         }
         if (payment.getPaymentMethod() != PaymentMethod.DEMO
