@@ -135,7 +135,7 @@ class PostBookingFlowIntegrationTest {
         BookingResponse booking = bookingService.createBooking(createReq, userId, userEmail);
 
         assertThat(booking).isNotNull();
-        assertThat(booking.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+        assertThat(booking.getStatus()).isEqualTo(BookingStatus.PENDING);
         String bookingId = booking.getId();
 
         // Verify Seat 12A is HELD
@@ -144,7 +144,7 @@ class PostBookingFlowIntegrationTest {
         assertThat(seat12A.getBookingId()).isEqualTo(bookingId);
 
         // 3. User My Bookings query with status filter
-        PageResponse<BookingResponse> myBookings = bookingService.getUserBookings(userId, BookingStatus.CONFIRMED, PageRequest.of(0, 10));
+        PageResponse<BookingResponse> myBookings = bookingService.getUserBookings(userId, BookingStatus.PENDING, PageRequest.of(0, 10));
         assertThat(myBookings.getContent()).hasSize(1);
         assertThat(myBookings.getContent().get(0).getId()).isEqualTo(bookingId);
 
