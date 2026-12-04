@@ -54,10 +54,10 @@ public class BookingController {
     @PostMapping
     @Operation(
             summary = "Create Flight Booking & Reserve Seats",
-            description = "Atomically reserves cabin seat inventory, snapshots price and fare breakdown, generates a unique PNR, and creates a confirmed booking."
+            description = "Atomically reserves cabin seat inventory, snapshots price and fare breakdown, generates a unique PNR, and creates a pending booking that is confirmed only after payment verification."
     )
     @ApiResponses({
-            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Booking created and seats reserved successfully", content = @Content(schema = @Schema(implementation = BookingResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Pending booking created and seats reserved successfully", content = @Content(schema = @Schema(implementation = BookingResponse.class))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Invalid request payload or non-bookable flight"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Full authentication is required"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Flight not found or inactive"),
