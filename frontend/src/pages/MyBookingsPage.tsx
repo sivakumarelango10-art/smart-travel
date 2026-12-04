@@ -33,6 +33,7 @@ import { BookingSkeleton } from '../components/BookingSkeleton';
 import { notify } from '../utils/toast';
 import { AirlineLogo } from '../components/AirlineLogo';
 import { HotelInvoiceModal } from '../components/HotelInvoiceModal';
+import { RefundDetailsModal } from '../components/RefundDetailsModal';
 
 export const MyBookingsPage: React.FC = () => {
   const [bookingCategory, setBookingCategory] = useState<'FLIGHTS' | 'HOTELS'>('FLIGHTS');
@@ -58,7 +59,9 @@ export const MyBookingsPage: React.FC = () => {
   const [cancelReason, setCancelReason] = useState<string>('Personal schedule change');
   const [cancelLoading, setCancelLoading] = useState<boolean>(false);
   const [refundInfo, setRefundInfo] = useState<RefundDetails | null>(null);
+  const [refundLoading, setRefundLoading] = useState<boolean>(false);
   const [viewingRefundBooking, setViewingRefundBooking] = useState<Booking | null>(null);
+  const [viewingHotelRefundBooking, setViewingHotelRefundBooking] = useState<HotelBooking | null>(null);
   const [downloadingTicketId, setDownloadingTicketId] = useState<string | null>(null);
 
   const handleDownloadTicket = async (b: Booking) => {
@@ -291,19 +294,56 @@ export const MyBookingsPage: React.FC = () => {
     }
   };
 
-  const handleViewFlightRefund = async (booking: Booking) => {
-    setViewingRefundBooking(booking);
+  const loadRefundDetails = async (bookingId: string) => {
+    setRefundLoading(true);
+    setRefundInfo(null);
     try {
-      const res = await paymentService.getRefundByBooking(booking.id);
-      if (res.success && res.data) {
-        setRefundInfo(res.data);
-      } else {
-        setRefundInfo(null);
-      }
+      const res = await paymentService.getRefundByBooking(bookingId);
+      setRefundInfo(res.success && res.data ? res.data : null);
     } catch {
       setRefundInfo(null);
+    } finally {
+      setRefundLoading(false);
     }
   };
+
+  const handleViewFlightRefund = async (booking: Booking) => {
+    setViewingRefundBooking(booking);
+    setViewingHotelRefundBooking(null);
+    await loadRefundDetails(booking.id);
+  };
+
+  const handleViewHotelRefund = async (booking: HotelBooking) => {
+    setViewingHotelRefundBooking(booking);
+    setViewingRefundBooking(null);
+    await loadRefundDetails(booking.id);
+  };
+
+  const activeRefundBookingId = viewingRefundBooking?.id ?? viewingHotelRefundBooking?.id;
+
+  useEffect(() => {
+    if (!activeRefundBookingId || !refundInfo
+      || (refundInfo.status !== 'REQUESTED' && refundInfo.status !== 'PROCESSING')) {
+      return;
+    }
+
+    let refreshInProgress = false;
+    const refreshRefund = async () => {
+      if (refreshInProgress) return;
+      refreshInProgress = true;
+      try {
+        const res = await paymentService.getRefundByBooking(activeRefundBookingId);
+        if (res.success && res.data) setRefundInfo(res.data);
+      } catch {
+        // Keep the last server-confirmed refund status visible during transient failures.
+      } finally {
+        refreshInProgress = false;
+      }
+    };
+
+    const intervalId = window.setInterval(() => { void refreshRefund(); }, 5000);
+    return () => window.clearInterval(intervalId);
+  }, [activeRefundBookingId, refundInfo?.status]);
 
   const filteredFlightBookings = bookings.filter((b) => {
     const now = new Date().getTime();
@@ -899,8 +939,18 @@ export const MyBookingsPage: React.FC = () => {
                           </button>
                         )}
                         {isCancelled && hb.refundAmount && hb.refundAmount > 0 && (
-                          <div className="px-3 py-1.5 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-xs font-bold">
-                            Refunded ₹{hb.refundAmount.toLocaleString()}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="px-3 py-1.5 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-xs font-bold">
+                              Refund ₹{hb.refundAmount.toLocaleString()}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleViewHotelRefund(hb)}
+                              className="px-3.5 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-xs font-bold border border-emerald-500/20 flex items-center gap-1.5 transition cursor-pointer"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>View Refund Status</span>
+                            </button>
                           </div>
                         )}
                       </div>
@@ -1051,62 +1101,20 @@ export const MyBookingsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Flight Refund Tracker Modal */}
-      {viewingRefundBooking && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
-          <div className="w-full max-w-md rounded-3xl bg-[#14161F] border border-white/10 p-6 shadow-2xl space-y-5">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <div className="flex items-center gap-2">
-                <RotateCcw className="w-4 h-4 text-emerald-400" />
-                <h3 className="text-base font-bold text-white">Refund Status & Timeline</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setViewingRefundBooking(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              <div className="p-3.5 rounded-xl bg-[#181A22] border border-white/10 space-y-1.5 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-400">Booking Reference:</span>
-                  <span className="font-mono font-bold text-amber-400">{viewingRefundBooking.bookingReference}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-400">Total Booking Amount:</span>
-                  <span className="font-bold text-white">₹{viewingRefundBooking.totalAmount.toLocaleString()}</span>
-                </div>
-                {refundInfo && (
-                  <>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">Refund Amount:</span>
-                      <span className="font-black text-emerald-400">₹{refundInfo.amount.toLocaleString()}</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">Refund Status:</span>
-                      <span className="font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-                        {refundInfo.status}
-                      </span>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={() => setViewingRefundBooking(null)}
-                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-black text-xs font-black shadow-glow-gold cursor-pointer"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* Shared Flight & Hotel Refund Details */}
+      {(viewingRefundBooking || viewingHotelRefundBooking) && (
+        <RefundDetailsModal
+          bookingReference={viewingRefundBooking?.bookingReference ?? viewingHotelRefundBooking?.bookingReference ?? ''}
+          bookingTotal={viewingRefundBooking?.totalAmount ?? viewingHotelRefundBooking?.totalAmount ?? 0}
+          bookingType={viewingRefundBooking ? 'Flight' : 'Hotel'}
+          refund={refundInfo}
+          loading={refundLoading}
+          onClose={() => {
+            setViewingRefundBooking(null);
+            setViewingHotelRefundBooking(null);
+            setRefundInfo(null);
+          }}
+        />
       )}
 
       {/* Official Tax Invoice & Bill Modal */}
