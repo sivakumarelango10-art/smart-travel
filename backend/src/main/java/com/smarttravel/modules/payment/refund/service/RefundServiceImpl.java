@@ -81,8 +81,20 @@ public class RefundServiceImpl implements RefundService {
         Payment payment = paymentRepository.findById(paymentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment", "id", paymentId));
 
-        Booking booking = bookingRepository.findById(payment.getBookingId())
-                .orElseThrow(() -> new ResourceNotFoundException("Booking", "id", payment.getBookingId()));
+        Booking booking = bookingRepository.findById(payment.getBookingId()).orElse(null);
+        if (booking == null && payment.getPaymentMethod() == PaymentMethod.DEMO) {
+            // Demo hotel refunds are created during hotel cancellation. An admin retry
+            // must return that persisted record instead of requiring a flight Booking
+            // or submitting a simulated transaction to Razorpay.
+            return refundRepository.findFirstByPaymentIdOrderByCreatedAtDesc(paymentId)
+                    .map(this::toDto)
+                    .orElseThrow(() -> new BadRequestException(
+                            "Demo hotel refunds are created automatically when the reservation is cancelled"
+                    ));
+        }
+        if (booking == null) {
+            throw new ResourceNotFoundException("Booking", "id", payment.getBookingId());
+        }
 
         RefundReason reason = request != null && request.getReason() != null ? request.getReason() : RefundReason.FLIGHT_CANCELLED;
         String description = request != null ? request.getDescription() : null;
