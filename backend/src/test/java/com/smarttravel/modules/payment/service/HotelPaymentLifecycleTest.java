@@ -108,7 +108,6 @@ class HotelPaymentLifecycleTest {
     @DisplayName("Hotel Payment Order Creation calculates authoritative server amount and stores order link")
     void testCreatePaymentOrderForHotelBooking_Success() {
         when(bookingRepository.findById("hbk-101")).thenReturn(Optional.empty());
-        when(bookingRepository.findByBookingReference("HBK-101")).thenReturn(Optional.empty());
         when(hotelBookingRepository.findById("hbk-101")).thenReturn(Optional.of(pendingHotelBooking));
         when(paymentRepository.findFirstByBookingIdAndPaymentStatusIn(eq("hbk-101"), any())).thenReturn(Optional.empty());
         when(razorpayGateway.createOrder(eq("HTL-PAY101"), eq(2240000L), eq("INR"), anyMap()))
