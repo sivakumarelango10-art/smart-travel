@@ -12,6 +12,8 @@ import com.smarttravel.modules.notification.service.NotificationService;
 import com.smarttravel.modules.payment.gateway.RazorpayPaymentGateway;
 import com.smarttravel.modules.payment.gateway.dto.RazorpayRefundDto;
 import com.smarttravel.modules.payment.model.Payment;
+import com.smarttravel.modules.payment.model.PaymentMethod;
+import com.smarttravel.modules.payment.model.PaymentStatus;
 import com.smarttravel.modules.payment.refund.dto.RefundEligibilityResponse;
 import com.smarttravel.modules.payment.refund.dto.RefundProcessRequest;
 import com.smarttravel.modules.payment.refund.dto.RefundResponse;
@@ -25,11 +27,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -92,6 +96,11 @@ public class RefundServiceImpl implements RefundService {
                 if (existing.getStatus() == RefundStatus.PROCESSING || existing.getStatus() == RefundStatus.REQUESTED) {
                     log.info("Reusing persisted refund idempotency key for payment ID: {}, refund: {}",
                             paymentId, existing.getRefundNumber());
+                    // Demo refunds are advanced only by the persisted lifecycle scheduler.
+                    // Never submit them to Razorpay or accelerate them on an API retry.
+                    if (payment.getPaymentMethod() == PaymentMethod.DEMO) {
+                        return toDto(existing);
+                    }
                     if (existing.getStatus() == RefundStatus.REQUESTED) {
                         refundStateMachine.validateTransition(RefundStatus.REQUESTED, RefundStatus.PROCESSING);
                         existing.setStatus(RefundStatus.PROCESSING);
@@ -129,6 +138,12 @@ public class RefundServiceImpl implements RefundService {
                 .build();
 
         refund = refundRepository.save(refund);
+
+        // Demo refunds are intentionally simulated without contacting a payment gateway.
+        // Their REQUESTED -> PROCESSING -> COMPLETED transitions are persisted by the scheduler.
+        if (payment.getPaymentMethod() == PaymentMethod.DEMO) {
+            return toDto(refund);
+        }
 
         // 3. Transition to PROCESSING
         refundStateMachine.validateTransition(refund.getStatus(), RefundStatus.PROCESSING);
@@ -220,6 +235,103 @@ public class RefundServiceImpl implements RefundService {
                     "Razorpay has not confirmed the refund outcome. Retry this same refund; its original idempotency key will be reused."
             );
             return toDto(refundRepository.save(refund));
+        }
+    }
+
+    @Override
+    @Transactional
+    public synchronized RefundResponse processDemoHotelRefund(String paymentId, String bookingId,
+                                                               String bookingReference, String userId,
+                                                               BigDecimal amount, String description) {
+        Payment payment = paymentRepository.findByIdAndUserId(paymentId, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment", "id", paymentId));
+
+        if (!bookingId.equals(payment.getBookingId())) {
+            throw new ResourceNotFoundException("Payment", "bookingId", bookingId);
+        }
+        if (payment.getPaymentMethod() != PaymentMethod.DEMO
+                || payment.getPaymentStatus() != PaymentStatus.VERIFIED) {
+            throw new BadRequestException("Only verified demo hotel payments can use simulated refunds");
+        }
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0
+                || payment.getAmount() == null || amount.compareTo(payment.getAmount()) > 0) {
+            throw new BadRequestException("Demo refund amount must be positive and cannot exceed the captured payment");
+        }
+
+        // A payment may only have one refund record. Repeated cancellation requests
+        // return the existing record instead of creating duplicate refunds.
+        Optional<Refund> existing = refundRepository.findFirstByPaymentIdOrderByCreatedAtDesc(paymentId);
+        if (existing.isPresent()) {
+            return toDto(existing.get());
+        }
+
+        BigDecimal normalizedAmount = amount.setScale(2, java.math.RoundingMode.UNNECESSARY);
+        long amountPaise = normalizedAmount.movePointRight(2).longValueExact();
+        Instant requestedAt = Instant.now();
+        Refund refund = Refund.builder()
+                .refundNumber(generateRefundNumber())
+                .paymentId(paymentId)
+                .razorpayPaymentId(payment.getRazorpayPaymentId())
+                .bookingId(bookingId)
+                .bookingReference(bookingReference)
+                .userId(userId)
+                .amount(normalizedAmount)
+                .amountPaise(amountPaise)
+                .currency(payment.getCurrency() != null ? payment.getCurrency() : "INR")
+                .reason(RefundReason.CUSTOMER_CANCELLATION)
+                .description(description)
+                .status(RefundStatus.REQUESTED)
+                .createdBy(userId)
+                .requestedAt(requestedAt)
+                .build();
+
+        return toDto(refundRepository.save(refund));
+    }
+
+    /**
+     * Advances only DEMO refunds. The source timestamps and every state transition are
+     * stored in MongoDB, so progress survives refreshes, logouts, and server restarts.
+     */
+    @Scheduled(fixedDelayString = "${smarttravel.refunds.demo.scheduler-delay-ms:5000}")
+    @Transactional
+    public synchronized void advanceDemoRefundLifecycle() {
+        Instant now = Instant.now();
+        List<Refund> activeRefunds = refundRepository.findByStatusIn(
+                List.of(RefundStatus.REQUESTED, RefundStatus.PROCESSING));
+
+        for (Refund refund : activeRefunds) {
+            try {
+                Payment payment = paymentRepository.findById(refund.getPaymentId()).orElse(null);
+                if (payment == null || payment.getPaymentMethod() != PaymentMethod.DEMO) {
+                    continue;
+                }
+
+                Instant requestedAt = refund.getRequestedAt() != null
+                        ? refund.getRequestedAt() : refund.getCreatedAt();
+                if (requestedAt == null) {
+                    log.warn("Skipping demo refund {} because its request timestamp is missing", refund.getRefundNumber());
+                    continue;
+                }
+
+                long elapsedSeconds = Duration.between(requestedAt, now).getSeconds();
+                if (refund.getStatus() == RefundStatus.REQUESTED && elapsedSeconds >= 60) {
+                    refundStateMachine.validateTransition(RefundStatus.REQUESTED, RefundStatus.PROCESSING);
+                    refund.setStatus(RefundStatus.PROCESSING);
+                    refund.setProcessedAt(now);
+                    refund = refundRepository.save(refund);
+                }
+
+                if (refund.getStatus() == RefundStatus.PROCESSING && elapsedSeconds >= 180) {
+                    refundStateMachine.validateTransition(RefundStatus.PROCESSING, RefundStatus.COMPLETED);
+                    refund.setStatus(RefundStatus.COMPLETED);
+                    refund.setCompletedAt(now);
+                    refund.setFailureReason(null);
+                    refundRepository.save(refund);
+                    log.info("Demo refund {} completed without a gateway transaction", refund.getRefundNumber());
+                }
+            } catch (Exception ex) {
+                log.warn("Could not advance demo refund {}: {}", refund.getRefundNumber(), ex.getMessage());
+            }
         }
     }
 
@@ -393,6 +505,7 @@ public class RefundServiceImpl implements RefundService {
                 .gatewayRefundId(refund.getGatewayRefundId())
                 .failureReason(refund.getFailureReason())
                 .requestedAt(refund.getRequestedAt())
+                .processedAt(refund.getProcessedAt())
                 .completedAt(refund.getCompletedAt())
                 .build();
     }
