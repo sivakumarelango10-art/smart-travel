@@ -422,7 +422,8 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
             {step !== 'CONFIRMED' && (
               <button
                 onClick={handleClose}
-                className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition"
+                disabled={submitting}
+                className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -556,7 +557,8 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="px-5 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-bold transition cursor-pointer"
+                  disabled={submitting}
+                  className="px-5 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-bold transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   Cancel
                 </button>
