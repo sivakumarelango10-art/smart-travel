@@ -183,7 +183,6 @@ export const HomePage: React.FC = () => {
             transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
             className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#0B0C10]/80 backdrop-blur-md border border-amber-400/30 text-amber-400 text-xs font-bold shadow-glow-gold"
           >
-            <Sparkles className="w-3.5 h-3.5" />
             <span>Next-Gen Smart Travel Platform</span>
           </motion.div>
 
