@@ -60,6 +60,7 @@ export const MyBookingsPage: React.FC = () => {
   const [cancelLoading, setCancelLoading] = useState<boolean>(false);
   const [refundInfo, setRefundInfo] = useState<RefundDetails | null>(null);
   const [refundLoading, setRefundLoading] = useState<boolean>(false);
+  const [refundError, setRefundError] = useState<string | null>(null);
   const [viewingRefundBooking, setViewingRefundBooking] = useState<Booking | null>(null);
   const [viewingHotelRefundBooking, setViewingHotelRefundBooking] = useState<HotelBooking | null>(null);
   const [downloadingTicketId, setDownloadingTicketId] = useState<string | null>(null);
@@ -297,11 +298,21 @@ export const MyBookingsPage: React.FC = () => {
   const loadRefundDetails = async (bookingId: string) => {
     setRefundLoading(true);
     setRefundInfo(null);
+    setRefundError(null);
     try {
-      const res = await paymentService.getRefundByBooking(bookingId);
-      setRefundInfo(res.success && res.data ? res.data : null);
-    } catch {
-      setRefundInfo(null);
+      // This POST is idempotent: it returns a saved refund or repairs a missing refund
+      // for an already-cancelled booking with a verified payment.
+      const res = await paymentService.ensureRefundForBooking(bookingId);
+      if (res.success && res.data) {
+        setRefundInfo(res.data);
+      } else {
+        setRefundError(res.message || 'The server could not provide refund details.');
+      }
+    } catch (err: any) {
+      const message = err?.response?.data?.message || err?.response?.data?.detail || err?.message;
+      setRefundError(typeof message === 'string' && message.trim()
+        ? message
+        : 'Unable to retrieve or initiate refund details. Please try again.');
     } finally {
       setRefundLoading(false);
     }
@@ -1109,10 +1120,16 @@ export const MyBookingsPage: React.FC = () => {
           bookingType={viewingRefundBooking ? 'Flight' : 'Hotel'}
           refund={refundInfo}
           loading={refundLoading}
+          errorMessage={refundError}
+          onRetry={() => {
+            const bookingId = viewingRefundBooking?.id ?? viewingHotelRefundBooking?.id;
+            if (bookingId) void loadRefundDetails(bookingId);
+          }}
           onClose={() => {
             setViewingRefundBooking(null);
             setViewingHotelRefundBooking(null);
             setRefundInfo(null);
+            setRefundError(null);
           }}
         />
       )}
