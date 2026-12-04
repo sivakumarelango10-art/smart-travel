@@ -42,8 +42,9 @@ function getRefundStatusVariant(status: string): StatusVariant {
   switch (status) {
     case 'COMPLETED': return 'success';
     case 'PROCESSING': return 'info';
-    case 'PENDING': return 'warning';
-    case 'FAILED': return 'danger';
+    case 'REQUESTED': return 'warning';
+    case 'FAILED':
+    case 'REVERSED': return 'danger';
     case 'CANCELLED': return 'neutral';
     default: return 'neutral';
   }
