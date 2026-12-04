@@ -64,11 +64,16 @@ public class RefundEligibilityServiceImpl implements RefundEligibilityService {
                     .build();
         }
 
-        return evaluatePaymentEligibility(payment, booking, reason);
+        return evaluatePaymentEligibility(payment, booking, reason, Instant.now());
     }
 
     @Override
     public RefundEligibilityResponse checkPaymentRefundEligibility(String paymentId, RefundReason reason) {
+        return checkPaymentRefundEligibility(paymentId, reason, Instant.now());
+    }
+
+    @Override
+    public RefundEligibilityResponse checkPaymentRefundEligibility(String paymentId, RefundReason reason, Instant cancelledAt) {
         log.debug("Checking refund eligibility for payment ID: {} (Reason: {})", paymentId, reason);
 
         Payment payment = paymentRepository.findById(paymentId)
@@ -76,10 +81,14 @@ public class RefundEligibilityServiceImpl implements RefundEligibilityService {
 
         Booking booking = bookingRepository.findById(payment.getBookingId()).orElse(null);
 
-        return evaluatePaymentEligibility(payment, booking, reason);
+        return evaluatePaymentEligibility(payment, booking, reason, cancelledAt);
     }
 
     private RefundEligibilityResponse evaluatePaymentEligibility(Payment payment, Booking booking, RefundReason reason) {
+        return evaluatePaymentEligibility(payment, booking, reason, Instant.now());
+    }
+
+    private RefundEligibilityResponse evaluatePaymentEligibility(Payment payment, Booking booking, RefundReason reason, Instant evaluationTime) {
         String paymentId = payment.getId();
         String bookingId = payment.getBookingId();
 
@@ -123,7 +132,7 @@ public class RefundEligibilityServiceImpl implements RefundEligibilityService {
 
         // Retrieve departure time from booking for policy calculation
         Instant departureTime = booking != null ? booking.getDepartureTime() : null;
-        Instant now = Instant.now();
+        Instant now = evaluationTime != null ? evaluationTime : Instant.now();
 
         // For flight-side disruptions (FLIGHT_CANCELLED, OVERBOOKING, MAJOR_RESCHEDULE)
         // the policy grants 100% regardless of departure proximity.
