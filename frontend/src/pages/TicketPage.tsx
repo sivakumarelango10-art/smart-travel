@@ -204,15 +204,15 @@ export const TicketPage: React.FC = () => {
         </div>
 
         {/* Payment & Fare Receipt */}
-        <div className="p-6 sm:p-7 bg-[#181A22]/50 flex flex-wrap items-center justify-between gap-4 text-xs">
-          <div>
+        <div className="p-6 sm:p-7 bg-[#181A22]/50 grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(180px,auto)] items-start gap-4 text-xs">
+          <div className="min-w-0 break-words [overflow-wrap:anywhere]">
             <p className="text-slate-400">Issued On: {new Date(ticket.issuedAt).toLocaleString()}</p>
             <p className="text-slate-500 mt-0.5">Status: Electronic Ticket (ETKT) - Active</p>
           </div>
 
-          <div className="text-right">
+          <div className="min-w-0 text-left sm:text-right">
             <span className="text-slate-400 block text-[11px] font-semibold">Total Fare Paid</span>
-            <span className="text-2xl font-black text-amber-400">
+            <span className="text-2xl font-black text-amber-400 break-words">
               ₹{ticket.totalAmount.toLocaleString('en-IN')}
             </span>
           </div>
