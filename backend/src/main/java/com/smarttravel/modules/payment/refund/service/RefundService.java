@@ -25,6 +25,12 @@ public interface RefundService {
     RefundResponse processRefund(String paymentId, RefundProcessRequest request, String createdBy);
 
     /**
+     * Ensures a refund exists for an already-cancelled flight booking. Existing records
+     * are returned as-is; missing records are initiated only for verified payments.
+     */
+    RefundResponse ensureRefundForCancelledBooking(String bookingId, String userId, boolean isAdmin);
+
+    /**
      * Creates a persisted, gateway-free refund for a verified demo hotel payment.
      * The supplied amount must be derived from the server-side hotel cancellation policy.
      */
