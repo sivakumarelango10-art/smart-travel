@@ -186,8 +186,8 @@ export interface AdminTicket {
 
 // ─── Admin Refund ─────────────────────────────────────────────────────────────
 
-export type RefundStatus = 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
-export type RefundReason = 'FLIGHT_CANCELLED' | 'CUSTOMER_REQUEST' | 'OVERBOOKING' | 'SCHEDULE_CHANGE' | 'OTHER';
+export type RefundStatus = 'REQUESTED' | 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'REVERSED' | 'CANCELLED';
+export type RefundReason = 'FLIGHT_CANCELLED' | 'MAJOR_RESCHEDULE' | 'CUSTOMER_CANCELLATION' | 'OVERBOOKING' | 'OTHER';
 
 export interface AdminRefund {
   id: string;
@@ -206,6 +206,7 @@ export interface AdminRefund {
   gatewayRefundId?: string;
   failureReason?: string;
   requestedAt: string;
+  processedAt?: string;
   completedAt?: string;
 }
 
