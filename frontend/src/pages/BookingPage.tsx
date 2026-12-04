@@ -996,10 +996,12 @@ export const BookingPage: React.FC = () => {
       {showPaymentModal && createdBooking && (
         <PaymentModal
           booking={createdBooking}
-          onPaymentSuccess={() => {
+          onPaymentSuccess={async () => {
             setShowPaymentModal(false);
+            // Do not pass the pre-payment PENDING snapshot into the confirmation page.
+            // Let the confirmation page fetch the server's authoritative post-payment state.
             navigate(`/confirmation/${createdBooking.bookingReference}`, {
-              state: { booking: createdBooking, tripType, returnDate }
+              state: { tripType, returnDate }
             });
           }}
           onClose={async () => {
