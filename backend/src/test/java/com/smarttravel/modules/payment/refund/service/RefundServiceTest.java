@@ -340,6 +340,41 @@ class RefundServiceTest {
     }
 
     @Test
+    @DisplayName("Admin retry returns an existing demo hotel refund without invoking the gateway")
+    void adminRetryReturnsExistingDemoHotelRefund() {
+        testPayment.setBookingId("hotel-1");
+        testPayment.setBookingReference("HTL-123ABC");
+        testPayment.setPaymentMethod(PaymentMethod.DEMO);
+        Refund existing = Refund.builder()
+                .id("demo-hotel-existing")
+                .refundNumber("RF-DEMOHOTEL123")
+                .paymentId("pay-1")
+                .bookingId("hotel-1")
+                .bookingReference("HTL-123ABC")
+                .userId("user-1")
+                .amount(new BigDecimal("2500.00"))
+                .amountPaise(250000L)
+                .status(RefundStatus.REQUESTED)
+                .requestedAt(Instant.now())
+                .build();
+
+        when(paymentRepository.findById("pay-1")).thenReturn(Optional.of(testPayment));
+        when(refundRepository.findFirstByPaymentIdOrderByCreatedAtDesc("pay-1"))
+                .thenReturn(Optional.of(existing));
+
+        RefundResponse result = refundService.processRefund(
+                "pay-1",
+                new RefundProcessRequest(RefundReason.CUSTOMER_CANCELLATION, "Admin retry"),
+                "admin@smarttravel.com"
+        );
+
+        assertThat(result.getId()).isEqualTo("demo-hotel-existing");
+        assertThat(result.getStatus()).isEqualTo(RefundStatus.REQUESTED);
+        verify(bookingRepository, never()).findById(anyString());
+        verify(razorpayPaymentGateway, never()).refundPayment(anyString(), anyLong(), anyString(), anyString());
+    }
+
+    @Test
     @DisplayName("Demo hotel refund rejects amounts greater than the captured payment")
     void demoHotelRefundRejectsAmountAbovePayment() {
         testPayment.setBookingId("hotel-1");
