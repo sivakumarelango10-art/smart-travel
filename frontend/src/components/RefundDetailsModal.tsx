@@ -8,6 +8,8 @@ interface RefundDetailsModalProps {
   bookingType: 'Flight' | 'Hotel';
   refund: RefundDetails | null;
   loading: boolean;
+  errorMessage?: string | null;
+  onRetry?: () => void;
   onClose: () => void;
 }
 
@@ -53,6 +55,8 @@ export const RefundDetailsModal: React.FC<RefundDetailsModalProps> = ({
   bookingType,
   refund,
   loading,
+  errorMessage,
+  onRetry,
   onClose,
 }) => {
   const requested = refund?.requestedAt;
@@ -90,10 +94,21 @@ export const RefundDetailsModal: React.FC<RefundDetailsModalProps> = ({
             Loading refund details…
           </div>
         ) : !refund ? (
-          <div className="py-8 text-center space-y-2">
+          <div className="py-8 text-center space-y-3">
             <AlertCircle className="w-8 h-8 mx-auto text-amber-300" />
-            <p className="text-sm font-bold text-white">Refund record not available</p>
-            <p className="text-xs text-slate-400">A refund may not be applicable, or the record has not been created yet.</p>
+            <p className="text-sm font-bold text-white">{errorMessage ? 'Unable to load refund details' : 'Refund record not available'}</p>
+            <p className="text-xs text-slate-400 max-w-sm mx-auto break-words">
+              {errorMessage || 'A refund may not be applicable, or the record has not been created yet.'}
+            </p>
+            {errorMessage && onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-amber-300 text-xs font-bold border border-white/10"
+              >
+                Try Again
+              </button>
+            )}
           </div>
         ) : (
           <>

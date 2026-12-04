@@ -4,6 +4,7 @@ import com.smarttravel.common.response.PageResponse;
 import com.smarttravel.common.exception.BadRequestException;
 import com.smarttravel.common.exception.ResourceNotFoundException;
 import com.smarttravel.modules.booking.model.Booking;
+import com.smarttravel.modules.booking.model.BookingStatus;
 import com.smarttravel.modules.booking.repository.BookingRepository;
 import com.smarttravel.modules.notification.dto.NotificationSendRequest;
 import com.smarttravel.modules.notification.model.NotificationChannel;
@@ -76,6 +77,11 @@ public class RefundServiceImpl implements RefundService {
     @Override
     @Transactional
     public synchronized RefundResponse processRefund(String paymentId, RefundProcessRequest request, String createdBy) {
+        return processRefundInternal(paymentId, request, createdBy, null);
+    }
+
+    private RefundResponse processRefundInternal(String paymentId, RefundProcessRequest request,
+                                                  String createdBy, Instant eligibilityTime) {
         log.info("Initiating refund processing for payment ID: {} by: {}", paymentId, createdBy);
 
         Payment payment = paymentRepository.findById(paymentId)
@@ -100,7 +106,9 @@ public class RefundServiceImpl implements RefundService {
         String description = request != null ? request.getDescription() : null;
 
         // 1. Validate Eligibility
-        RefundEligibilityResponse eligibility = refundEligibilityService.checkPaymentRefundEligibility(paymentId, reason);
+        RefundEligibilityResponse eligibility = eligibilityTime == null
+                ? refundEligibilityService.checkPaymentRefundEligibility(paymentId, reason)
+                : refundEligibilityService.checkPaymentRefundEligibility(paymentId, reason, eligibilityTime);
         if (!eligibility.isEligible()) {
             if (eligibility.isAlreadyRefunded() && eligibility.getExistingRefundId() != null) {
                 Refund existing = refundRepository.findById(eligibility.getExistingRefundId())
@@ -248,6 +256,49 @@ public class RefundServiceImpl implements RefundService {
             );
             return toDto(refundRepository.save(refund));
         }
+    }
+
+    @Override
+    @Transactional
+    public synchronized RefundResponse ensureRefundForCancelledBooking(String bookingId, String userId, boolean isAdmin) {
+        Booking booking = (isAdmin
+                ? bookingRepository.findById(bookingId)
+                : bookingRepository.findByIdAndUserId(bookingId, userId))
+                .orElseThrow(() -> new ResourceNotFoundException("Booking", "id", bookingId));
+
+        if (booking.getStatus() != BookingStatus.CANCELLED) {
+            throw new BadRequestException("A refund can only be requested for a cancelled booking");
+        }
+
+        // Return any existing refund, including terminal states, instead of creating a duplicate.
+        Optional<Refund> existingRefund = refundRepository.findFirstByBookingIdOrderByCreatedAtDesc(bookingId);
+        if (existingRefund.isPresent()) {
+            Refund existing = existingRefund.get();
+            if (!isAdmin && !java.util.Objects.equals(existing.getUserId(), booking.getUserId())) {
+                throw new ResourceNotFoundException("Refund", "bookingId", bookingId);
+            }
+            return toDto(existing);
+        }
+
+        Payment payment = paymentRepository.findFirstByBookingIdOrderByCreatedAtDesc(bookingId)
+                .orElseThrow(() -> new BadRequestException("No payment record exists for this cancelled booking; no refund can be initiated"));
+
+        if (!bookingId.equals(payment.getBookingId())
+                || (payment.getUserId() != null && !java.util.Objects.equals(payment.getUserId(), booking.getUserId()))) {
+            throw new ResourceNotFoundException("Payment", "bookingId", bookingId);
+        }
+        if (payment.getPaymentStatus() != PaymentStatus.VERIFIED) {
+            throw new BadRequestException("The booking payment is not verified; a refund cannot be initiated");
+        }
+
+        RefundProcessRequest request = new RefundProcessRequest(
+                RefundReason.CUSTOMER_CANCELLATION,
+                booking.getCancellationReason()
+        );
+
+        // Evaluate the cancellation policy at the original cancellation instant, not today.
+        // This prevents a delayed recovery request from reducing the customer's refund tier.
+        return processRefundInternal(payment.getId(), request, userId, booking.getCancelledAt());
     }
 
     @Override

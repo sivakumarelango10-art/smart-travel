@@ -60,6 +60,7 @@ export const MyBookingsPage: React.FC = () => {
   const [cancelLoading, setCancelLoading] = useState<boolean>(false);
   const [refundInfo, setRefundInfo] = useState<RefundDetails | null>(null);
   const [refundLoading, setRefundLoading] = useState<boolean>(false);
+  const [refundError, setRefundError] = useState<string | null>(null);
   const [viewingRefundBooking, setViewingRefundBooking] = useState<Booking | null>(null);
   const [viewingHotelRefundBooking, setViewingHotelRefundBooking] = useState<HotelBooking | null>(null);
   const [downloadingTicketId, setDownloadingTicketId] = useState<string | null>(null);
@@ -294,14 +295,26 @@ export const MyBookingsPage: React.FC = () => {
     }
   };
 
-  const loadRefundDetails = async (bookingId: string) => {
+  const loadRefundDetails = async (bookingId: string, bookingType: 'Flight' | 'Hotel' = 'Flight') => {
     setRefundLoading(true);
     setRefundInfo(null);
+    setRefundError(null);
     try {
-      const res = await paymentService.getRefundByBooking(bookingId);
-      setRefundInfo(res.success && res.data ? res.data : null);
-    } catch {
-      setRefundInfo(null);
+      // Flight bookings can repair a missing refund on demand. Hotel cancellations
+      // already persist demo refund records and use their dedicated booking endpoint.
+      const res = bookingType === 'Flight'
+        ? await paymentService.ensureRefundForBooking(bookingId)
+        : await hotelService.getRefundByBooking(bookingId);
+      if (res.success && res.data) {
+        setRefundInfo(res.data);
+      } else {
+        setRefundError(res.message || 'The server could not provide refund details.');
+      }
+    } catch (err: any) {
+      const message = err?.response?.data?.message || err?.response?.data?.detail || err?.message;
+      setRefundError(typeof message === 'string' && message.trim()
+        ? message
+        : 'Unable to retrieve refund details. Please try again.');
     } finally {
       setRefundLoading(false);
     }
@@ -310,13 +323,13 @@ export const MyBookingsPage: React.FC = () => {
   const handleViewFlightRefund = async (booking: Booking) => {
     setViewingRefundBooking(booking);
     setViewingHotelRefundBooking(null);
-    await loadRefundDetails(booking.id);
+    await loadRefundDetails(booking.id, 'Flight');
   };
 
   const handleViewHotelRefund = async (booking: HotelBooking) => {
     setViewingHotelRefundBooking(booking);
     setViewingRefundBooking(null);
-    await loadRefundDetails(booking.id);
+    await loadRefundDetails(booking.id, 'Hotel');
   };
 
   const activeRefundBookingId = viewingRefundBooking?.id ?? viewingHotelRefundBooking?.id;
@@ -332,7 +345,9 @@ export const MyBookingsPage: React.FC = () => {
       if (refreshInProgress) return;
       refreshInProgress = true;
       try {
-        const res = await paymentService.getRefundByBooking(activeRefundBookingId);
+        const res = viewingHotelRefundBooking
+          ? await hotelService.getRefundByBooking(activeRefundBookingId)
+          : await paymentService.getRefundByBooking(activeRefundBookingId);
         if (res.success && res.data) setRefundInfo(res.data);
       } catch {
         // Keep the last server-confirmed refund status visible during transient failures.
@@ -343,7 +358,7 @@ export const MyBookingsPage: React.FC = () => {
 
     const intervalId = window.setInterval(() => { void refreshRefund(); }, 5000);
     return () => window.clearInterval(intervalId);
-  }, [activeRefundBookingId, refundInfo?.status]);
+  }, [activeRefundBookingId, viewingHotelRefundBooking, refundInfo?.status]);
 
   const filteredFlightBookings = bookings.filter((b) => {
     const now = new Date().getTime();
@@ -1109,10 +1124,16 @@ export const MyBookingsPage: React.FC = () => {
           bookingType={viewingRefundBooking ? 'Flight' : 'Hotel'}
           refund={refundInfo}
           loading={refundLoading}
+          errorMessage={refundError}
+          onRetry={() => {
+            const bookingId = viewingRefundBooking?.id ?? viewingHotelRefundBooking?.id;
+            if (bookingId) void loadRefundDetails(bookingId, viewingHotelRefundBooking ? 'Hotel' : 'Flight');
+          }}
           onClose={() => {
             setViewingRefundBooking(null);
             setViewingHotelRefundBooking(null);
             setRefundInfo(null);
+            setRefundError(null);
           }}
         />
       )}

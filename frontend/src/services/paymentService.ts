@@ -17,6 +17,11 @@ export const paymentService = {
     return res.data;
   },
 
+  async ensureRefundForBooking(bookingId: string): Promise<ApiResponse<RefundDetails>> {
+    const res = await apiClient.post<ApiResponse<RefundDetails>>(`/v1/bookings/${bookingId}/refund`);
+    return res.data;
+  },
+
   async completeDemoPayment(bookingId: string): Promise<ApiResponse<any>> {
     const res = await apiClient.post<ApiResponse<any>>('/v1/payments/demo/confirm', { bookingId });
     return res.data;
