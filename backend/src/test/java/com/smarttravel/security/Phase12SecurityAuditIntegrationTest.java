@@ -8,6 +8,7 @@ import com.smarttravel.modules.booking.dto.BookingCreateRequest;
 import com.smarttravel.modules.booking.dto.BookingResponse;
 import com.smarttravel.modules.booking.dto.PassengerDto;
 import com.smarttravel.modules.booking.model.Booking;
+import com.smarttravel.modules.booking.model.BookingStatus;
 
 import com.smarttravel.modules.booking.repository.BookingRepository;
 import com.smarttravel.modules.booking.service.BookingService;
@@ -142,6 +143,9 @@ class Phase12SecurityAuditIntegrationTest {
         BookingResponse resA = bookingService.createBooking(reqA, USER_A, "alice@sec.com");
         bookingIdCustomerA = resA.getId();
         cleanBookingIds.add(bookingIdCustomerA);
+        Booking confirmedA = bookingRepository.findById(bookingIdCustomerA).orElseThrow();
+        confirmedA.setStatus(BookingStatus.CONFIRMED);
+        bookingRepository.save(confirmedA);
 
         // Create booking for Customer B
         PassengerDto pB = PassengerDto.builder()
@@ -162,6 +166,9 @@ class Phase12SecurityAuditIntegrationTest {
         BookingResponse resB = bookingService.createBooking(reqB, USER_B, "bob@sec.com");
         bookingIdCustomerB = resB.getId();
         cleanBookingIds.add(bookingIdCustomerB);
+        Booking confirmedB = bookingRepository.findById(bookingIdCustomerB).orElseThrow();
+        confirmedB.setStatus(BookingStatus.CONFIRMED);
+        bookingRepository.save(confirmedB);
     }
 
     @AfterEach
