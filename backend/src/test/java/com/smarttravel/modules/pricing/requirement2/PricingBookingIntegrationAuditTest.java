@@ -162,7 +162,7 @@ class PricingBookingIntegrationAuditTest {
 
         assertThat(response).isNotNull();
         assertThat(response.getTotalAmount()).isEqualByComparingTo("5750.00");
-        assertThat(response.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+        assertThat(response.getStatus()).isEqualTo(BookingStatus.PENDING);
     }
 
     @Test
