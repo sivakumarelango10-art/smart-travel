@@ -317,6 +317,7 @@ class RefundServiceTest {
     @DisplayName("Demo hotel refund is persisted with server supplied amount and no gateway call")
     void demoHotelRefundIsPersistedWithoutGateway() {
         testPayment.setBookingId("hotel-1");
+        testPayment.setBookingReference("HTL-123ABC");
         testPayment.setPaymentMethod(PaymentMethod.DEMO);
         when(paymentRepository.findByIdAndUserId("pay-1", "user-1")).thenReturn(Optional.of(testPayment));
         when(refundRepository.findFirstByPaymentIdOrderByCreatedAtDesc("pay-1")).thenReturn(Optional.empty());
