@@ -343,6 +343,7 @@ class RefundServiceTest {
     @DisplayName("Demo hotel refund rejects amounts greater than the captured payment")
     void demoHotelRefundRejectsAmountAbovePayment() {
         testPayment.setBookingId("hotel-1");
+        testPayment.setBookingReference("HTL-123ABC");
         testPayment.setPaymentMethod(PaymentMethod.DEMO);
         when(paymentRepository.findByIdAndUserId("pay-1", "user-1")).thenReturn(Optional.of(testPayment));
 
