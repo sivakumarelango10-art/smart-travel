@@ -135,7 +135,6 @@ class HotelPaymentLifecycleTest {
     @DisplayName("Hotel Payment Order Creation enforces ownership and rejects expired/cancelled holds")
     void testCreatePaymentOrderForHotelBooking_SecurityAndStateGuards() {
         when(bookingRepository.findById("hbk-101")).thenReturn(Optional.empty());
-        when(bookingRepository.findByBookingReference("HBK-101")).thenReturn(Optional.empty());
         when(hotelBookingRepository.findById("hbk-101")).thenReturn(Optional.of(pendingHotelBooking));
 
         // Non-owner rejected with 404
