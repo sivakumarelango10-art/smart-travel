@@ -204,15 +204,15 @@ export const TicketPage: React.FC = () => {
         </div>
 
         {/* Payment & Fare Receipt */}
-        <div className="p-6 sm:p-7 bg-[#181A22]/50 flex flex-wrap items-center justify-between gap-4 text-xs">
-          <div>
+        <div className="p-6 sm:p-7 bg-[#181A22]/50 grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(180px,auto)] items-start gap-4 text-xs">
+          <div className="min-w-0 break-words [overflow-wrap:anywhere]">
             <p className="text-slate-400">Issued On: {new Date(ticket.issuedAt).toLocaleString()}</p>
             <p className="text-slate-500 mt-0.5">Status: Electronic Ticket (ETKT) - Active</p>
           </div>
 
-          <div className="text-right">
+          <div className="min-w-0 text-left sm:text-right">
             <span className="text-slate-400 block text-[11px] font-semibold">Total Fare Paid</span>
-            <span className="text-2xl font-black text-amber-400">
+            <span className="text-2xl font-black text-amber-400 break-words">
               ₹{ticket.totalAmount.toLocaleString('en-IN')}
             </span>
           </div>
@@ -220,10 +220,10 @@ export const TicketPage: React.FC = () => {
       </div>
 
       <div className="rounded-2xl bg-[#181A22] border border-white/10 p-5 flex flex-col sm:flex-row items-center gap-5">
-        <div className="bg-white rounded-xl p-2">
+        <div className="bg-white rounded-xl p-2 flex-shrink-0">
           <RealQRCode value={`${window.location.origin}/verify-ticket/${encodeURIComponent(ticket.verificationToken || ticket.ticketNumber)}`} size={128} />
         </div>
-        <div className="text-center sm:text-left">
+        <div className="min-w-0 w-full text-center sm:text-left break-words [overflow-wrap:anywhere]">
           <h3 className="text-white font-bold flex items-center justify-center sm:justify-start gap-2"><BookmarkCheck className="w-4 h-4 text-amber-400" /> Ticket verification QR</h3>
           <p className="text-xs text-slate-400 mt-1">Scan to verify this ticket, its booking status, and its recorded payment status in SmartTravel.</p>
         </div>

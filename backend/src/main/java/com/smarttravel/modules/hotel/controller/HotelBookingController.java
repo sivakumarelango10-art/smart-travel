@@ -5,6 +5,10 @@ import com.smarttravel.common.security.SecurityUtils;
 import com.smarttravel.common.security.UserPrincipal;
 import com.smarttravel.modules.hotel.dto.HotelBookingDto;
 import com.smarttravel.modules.hotel.service.HotelBookingService;
+import com.smarttravel.modules.payment.model.Payment;
+import com.smarttravel.modules.payment.model.PaymentMethod;
+import com.smarttravel.modules.payment.repository.PaymentRepository;
+import com.smarttravel.modules.payment.refund.service.RefundService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -23,9 +27,21 @@ import org.springframework.web.bind.annotation.*;
 public class HotelBookingController {
 
     private final HotelBookingService hotelBookingService;
+    private final RefundService refundService;
+    private final PaymentRepository paymentRepository;
 
-    public HotelBookingController(HotelBookingService hotelBookingService) {
+    @org.springframework.beans.factory.annotation.Autowired
+    public HotelBookingController(HotelBookingService hotelBookingService,
+                                  RefundService refundService,
+                                  PaymentRepository paymentRepository) {
         this.hotelBookingService = hotelBookingService;
+        this.refundService = refundService;
+        this.paymentRepository = paymentRepository;
+    }
+
+    // Retained for lightweight controller unit tests that do not exercise refund handling.
+    public HotelBookingController(HotelBookingService hotelBookingService) {
+        this(hotelBookingService, null, null);
     }
 
     @Operation(summary = "Calculate authoritative stay price and tax breakdown (Public)")
@@ -95,6 +111,27 @@ public class HotelBookingController {
         String userId = principal != null ? principal.getId() : SecurityUtils.getRequiredCurrentUserId();
         String reason = request != null ? request.cancellationReason() : "Traveler requested cancellation";
         HotelBookingDto.HotelBookingResponse cancelled = hotelBookingService.cancelBooking(id, userId, reason);
+
+        // Demo payments must create a persistent simulated refund record without calling
+        // the Razorpay gateway. Real Razorpay hotel payment behavior is left unchanged.
+        if (refundService != null && paymentRepository != null
+                && cancelled.refundAmount() != null
+                && cancelled.refundAmount().compareTo(java.math.BigDecimal.ZERO) > 0) {
+            Payment payment = paymentRepository.findFirstByBookingIdOrderByCreatedAtDesc(cancelled.id())
+                    .filter(p -> p.getPaymentMethod() == PaymentMethod.DEMO)
+                    .orElse(null);
+            if (payment != null) {
+                refundService.processDemoHotelRefund(
+                        payment.getId(),
+                        cancelled.id(),
+                        cancelled.bookingReference(),
+                        userId,
+                        cancelled.refundAmount(),
+                        reason
+                );
+            }
+        }
+
         return ResponseEntity.ok(ApiResponse.success("Hotel reservation cancelled successfully", cancelled));
     }
 

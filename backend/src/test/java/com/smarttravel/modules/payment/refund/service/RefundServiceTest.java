@@ -7,6 +7,7 @@ import com.smarttravel.modules.notification.service.NotificationService;
 import com.smarttravel.modules.payment.gateway.RazorpayPaymentGateway;
 import com.smarttravel.modules.payment.gateway.dto.RazorpayRefundDto;
 import com.smarttravel.modules.payment.model.Payment;
+import com.smarttravel.modules.payment.model.PaymentMethod;
 import com.smarttravel.modules.payment.model.PaymentStatus;
 import com.smarttravel.modules.payment.refund.dto.RefundEligibilityResponse;
 import com.smarttravel.modules.payment.refund.dto.RefundProcessRequest;
@@ -26,7 +27,9 @@ import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
-
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -274,6 +277,150 @@ class RefundServiceTest {
         assertThat(result.getStatus()).isEqualTo(RefundStatus.REVERSED);
         assertThat(result.getFailureReason()).contains("reversed");
         verify(notificationService, never()).sendNotification(any());
+    }
+
+    @Test
+    @DisplayName("Demo flight refund stays REQUESTED and never calls Razorpay")
+    void demoFlightRefundUsesPersistedSimulation() {
+        testPayment.setPaymentMethod(PaymentMethod.DEMO);
+        RefundEligibilityResponse eligibility = RefundEligibilityResponse.builder()
+                .paymentId("pay-1")
+                .bookingId("book-1")
+                .eligible(true)
+                .refundableAmount(new BigDecimal("5190.00"))
+                .refundableAmountPaise(519000L)
+                .build();
+
+        when(paymentRepository.findById("pay-1")).thenReturn(Optional.of(testPayment));
+        when(bookingRepository.findById("book-1")).thenReturn(Optional.of(testBooking));
+        when(refundEligibilityService.checkPaymentRefundEligibility("pay-1", RefundReason.FLIGHT_CANCELLED))
+                .thenReturn(eligibility);
+        when(refundRepository.save(any(Refund.class))).thenAnswer(i -> {
+            Refund refund = i.getArgument(0);
+            refund.setId("demo-flight-refund");
+            return refund;
+        });
+
+        RefundResponse result = refundService.processRefund(
+                "pay-1",
+                new RefundProcessRequest(RefundReason.FLIGHT_CANCELLED, "Demo flight cancellation"),
+                "user-1"
+        );
+
+        assertThat(result.getStatus()).isEqualTo(RefundStatus.REQUESTED);
+        assertThat(result.getGatewayRefundId()).isNull();
+        assertThat(result.getRequestedAt()).isNotNull();
+        verify(razorpayPaymentGateway, never()).refundPayment(anyString(), anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Demo hotel refund is persisted with server supplied amount and no gateway call")
+    void demoHotelRefundIsPersistedWithoutGateway() {
+        testPayment.setBookingId("hotel-1");
+        testPayment.setBookingReference("HTL-123ABC");
+        testPayment.setPaymentMethod(PaymentMethod.DEMO);
+        when(paymentRepository.findByIdAndUserId("pay-1", "user-1")).thenReturn(Optional.of(testPayment));
+        when(refundRepository.findFirstByPaymentIdOrderByCreatedAtDesc("pay-1")).thenReturn(Optional.empty());
+        when(refundRepository.save(any(Refund.class))).thenAnswer(i -> {
+            Refund refund = i.getArgument(0);
+            refund.setId("demo-hotel-refund");
+            return refund;
+        });
+
+        RefundResponse result = refundService.processDemoHotelRefund(
+                "pay-1", "hotel-1", "HTL-123ABC", "user-1",
+                new BigDecimal("2500.00"), "Traveler requested cancellation"
+        );
+
+        assertThat(result.getStatus()).isEqualTo(RefundStatus.REQUESTED);
+        assertThat(result.getBookingReference()).isEqualTo("HTL-123ABC");
+        assertThat(result.getAmount()).isEqualByComparingTo("2500.00");
+        assertThat(result.getAmountPaise()).isEqualTo(250000L);
+        verify(razorpayPaymentGateway, never()).refundPayment(anyString(), anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Admin retry returns an existing demo hotel refund when no flight booking exists")
+    void adminRetryReturnsExistingDemoHotelRefund() {
+        testPayment.setBookingId("hotel-1");
+        testPayment.setBookingReference("HTL-123ABC");
+        testPayment.setPaymentMethod(PaymentMethod.DEMO);
+        Refund existing = Refund.builder()
+                .id("demo-hotel-existing")
+                .refundNumber("RF-DEMOHOTEL123")
+                .paymentId("pay-1")
+                .bookingId("hotel-1")
+                .bookingReference("HTL-123ABC")
+                .userId("user-1")
+                .amount(new BigDecimal("2500.00"))
+                .amountPaise(250000L)
+                .status(RefundStatus.REQUESTED)
+                .requestedAt(Instant.now())
+                .build();
+
+        when(paymentRepository.findById("pay-1")).thenReturn(Optional.of(testPayment));
+        when(refundRepository.findFirstByPaymentIdOrderByCreatedAtDesc("pay-1"))
+                .thenReturn(Optional.of(existing));
+
+        RefundResponse result = refundService.processRefund(
+                "pay-1",
+                new RefundProcessRequest(RefundReason.CUSTOMER_CANCELLATION, "Admin retry"),
+                "admin@smarttravel.com"
+        );
+
+        assertThat(result.getId()).isEqualTo("demo-hotel-existing");
+        assertThat(result.getStatus()).isEqualTo(RefundStatus.REQUESTED);
+        verify(bookingRepository).findById("hotel-1");
+        verify(razorpayPaymentGateway, never()).refundPayment(anyString(), anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Demo hotel refund rejects amounts greater than the captured payment")
+    void demoHotelRefundRejectsAmountAbovePayment() {
+        testPayment.setBookingId("hotel-1");
+        testPayment.setBookingReference("HTL-123ABC");
+        testPayment.setPaymentMethod(PaymentMethod.DEMO);
+        when(paymentRepository.findByIdAndUserId("pay-1", "user-1")).thenReturn(Optional.of(testPayment));
+
+        assertThatThrownBy(() -> refundService.processDemoHotelRefund(
+                "pay-1", "hotel-1", "HTL-123ABC", "user-1",
+                new BigDecimal("5190.01"), "Traveler requested cancellation"
+        )).isInstanceOf(BadRequestException.class)
+          .hasMessageContaining("cannot exceed");
+        verify(refundRepository, never()).save(any(Refund.class));
+        verify(razorpayPaymentGateway, never()).refundPayment(anyString(), anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Demo refund scheduler persists processing and completion after their elapsed-time thresholds")
+    void demoRefundSchedulerPersistsBothLifecycleTransitions() {
+        testPayment.setPaymentMethod(PaymentMethod.DEMO);
+        Refund pending = Refund.builder()
+                .id("demo-scheduled-refund")
+                .refundNumber("RF-DEMO12345678")
+                .paymentId("pay-1")
+                .bookingId("book-1")
+                .userId("user-1")
+                .amount(new BigDecimal("5190.00"))
+                .amountPaise(519000L)
+                .status(RefundStatus.REQUESTED)
+                .requestedAt(Instant.now().minus(2, ChronoUnit.MINUTES))
+                .build();
+
+        when(refundRepository.findByStatusIn(anyList())).thenReturn(List.of(pending));
+        when(paymentRepository.findById("pay-1")).thenReturn(Optional.of(testPayment));
+        when(refundRepository.save(any(Refund.class))).thenAnswer(i -> i.getArgument(0));
+
+        refundService.advanceDemoRefundLifecycle();
+        assertThat(pending.getStatus()).isEqualTo(RefundStatus.PROCESSING);
+        assertThat(pending.getProcessedAt()).isNotNull();
+        assertThat(pending.getCompletedAt()).isNull();
+
+        pending.setRequestedAt(Instant.now().minus(4, ChronoUnit.MINUTES));
+        refundService.advanceDemoRefundLifecycle();
+        assertThat(pending.getStatus()).isEqualTo(RefundStatus.COMPLETED);
+        assertThat(pending.getCompletedAt()).isNotNull();
+        verify(razorpayPaymentGateway, never()).refundPayment(anyString(), anyLong(), anyString(), anyString());
     }
 
     @Test

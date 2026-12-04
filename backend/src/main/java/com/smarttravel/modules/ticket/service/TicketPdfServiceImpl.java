@@ -237,7 +237,7 @@ public class TicketPdfServiceImpl implements TicketPdfService {
 
             PdfPTable fareTable = new PdfPTable(2);
             fareTable.setWidthPercentage(100);
-            fareTable.setWidths(new float[]{70, 30});
+            fareTable.setWidths(new float[]{65, 35});
 
             String currency = ticket.getCurrency() != null ? ticket.getCurrency() : "INR";
             BigDecimal total = ticket.getTotalAmount() != null ? ticket.getTotalAmount() : BigDecimal.ZERO;
@@ -315,6 +315,7 @@ public class TicketPdfServiceImpl implements TicketPdfService {
         cell.setBackgroundColor(BG_LIGHT);
         cell.setBorder(Rectangle.NO_BORDER);
         cell.setPadding(6);
+        cell.setNoWrap(false);
         table.addCell(cell);
         return table;
     }
@@ -342,18 +343,23 @@ public class TicketPdfServiceImpl implements TicketPdfService {
         cell.setBorderColor(BORDER_GRAY);
         cell.setBorderWidth(1);
         cell.setPadding(6);
+        cell.setNoWrap(false);
         table.addCell(cell);
     }
 
     private void addFareRow(PdfPTable table, String label, String amount, Font font) {
         PdfPCell labelCell = new PdfPCell(new Phrase(label, font));
         labelCell.setBorderColor(BORDER_GRAY);
-        labelCell.setPadding(6);
+        labelCell.setPadding(7);
+        labelCell.setNoWrap(false);
+        labelCell.setVerticalAlignment(Element.ALIGN_MIDDLE);
 
         PdfPCell amtCell = new PdfPCell(new Phrase(amount, font));
         amtCell.setHorizontalAlignment(Element.ALIGN_RIGHT);
         amtCell.setBorderColor(BORDER_GRAY);
-        amtCell.setPadding(6);
+        amtCell.setPadding(7);
+        amtCell.setNoWrap(false);
+        amtCell.setVerticalAlignment(Element.ALIGN_MIDDLE);
 
         table.addCell(labelCell);
         table.addCell(amtCell);

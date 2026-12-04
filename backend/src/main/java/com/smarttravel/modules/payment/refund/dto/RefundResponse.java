@@ -58,6 +58,9 @@ public class RefundResponse {
     @Schema(description = "Timestamp when refund was requested")
     private Instant requestedAt;
 
+    @Schema(description = "Timestamp when refund entered processing")
+    private Instant processedAt;
+
     @Schema(description = "Timestamp when refund completed")
     private Instant completedAt;
 
@@ -69,6 +72,16 @@ public class RefundResponse {
                           BigDecimal amount, long amountPaise, String currency, RefundReason reason,
                           String description, RefundStatus status, String gatewayRefundId,
                           String failureReason, Instant requestedAt, Instant completedAt) {
+        this(id, refundNumber, paymentId, razorpayPaymentId, bookingId, bookingReference, userId,
+                amount, amountPaise, currency, reason, description, status, gatewayRefundId,
+                failureReason, requestedAt, null, completedAt);
+    }
+
+    public RefundResponse(String id, String refundNumber, String paymentId, String razorpayPaymentId,
+                          String bookingId, String bookingReference, String userId,
+                          BigDecimal amount, long amountPaise, String currency, RefundReason reason,
+                          String description, RefundStatus status, String gatewayRefundId,
+                          String failureReason, Instant requestedAt, Instant processedAt, Instant completedAt) {
         this.id = id;
         this.refundNumber = refundNumber;
         this.paymentId = paymentId;
@@ -85,6 +98,7 @@ public class RefundResponse {
         this.gatewayRefundId = gatewayRefundId;
         this.failureReason = failureReason;
         this.requestedAt = requestedAt;
+        this.processedAt = processedAt;
         this.completedAt = completedAt;
     }
 
@@ -140,6 +154,9 @@ public class RefundResponse {
     public Instant getRequestedAt() { return requestedAt; }
     public void setRequestedAt(Instant requestedAt) { this.requestedAt = requestedAt; }
 
+    public Instant getProcessedAt() { return processedAt; }
+    public void setProcessedAt(Instant processedAt) { this.processedAt = processedAt; }
+
     public Instant getCompletedAt() { return completedAt; }
     public void setCompletedAt(Instant completedAt) { this.completedAt = completedAt; }
 
@@ -160,6 +177,7 @@ public class RefundResponse {
         private String gatewayRefundId;
         private String failureReason;
         private Instant requestedAt;
+        private Instant processedAt;
         private Instant completedAt;
 
         public Builder id(String id) { this.id = id; return this; }
@@ -178,12 +196,13 @@ public class RefundResponse {
         public Builder gatewayRefundId(String gatewayRefundId) { this.gatewayRefundId = gatewayRefundId; return this; }
         public Builder failureReason(String failureReason) { this.failureReason = failureReason; return this; }
         public Builder requestedAt(Instant requestedAt) { this.requestedAt = requestedAt; return this; }
+        public Builder processedAt(Instant processedAt) { this.processedAt = processedAt; return this; }
         public Builder completedAt(Instant completedAt) { this.completedAt = completedAt; return this; }
 
         public RefundResponse build() {
             return new RefundResponse(id, refundNumber, paymentId, razorpayPaymentId, bookingId,
                     bookingReference, userId, amount, amountPaise, currency, reason, description,
-                    status, gatewayRefundId, failureReason, requestedAt, completedAt);
+                    status, gatewayRefundId, failureReason, requestedAt, processedAt, completedAt);
         }
     }
 }

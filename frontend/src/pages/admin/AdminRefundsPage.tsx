@@ -9,7 +9,7 @@ import { ConfirmModal } from '../../components/admin/ConfirmModal';
 import { useAdminToast } from '../../components/admin/AdminToast';
 import { AdminRefund, RefundStatus, RefundEligibilityResponse } from '../../types/admin';
 
-const REFUND_STATUSES: RefundStatus[] = ['PENDING','PROCESSING','COMPLETED','FAILED','CANCELLED'];
+const REFUND_STATUSES: RefundStatus[] = ['REQUESTED','PROCESSING','COMPLETED','FAILED','REVERSED','CANCELLED'];
 
 export const AdminRefundsPage: React.FC = () => {
   const { showToast } = useAdminToast();
@@ -71,7 +71,7 @@ export const AdminRefundsPage: React.FC = () => {
         reason: processTarget.reason,
         description: `Admin processed refund for booking ${processTarget.bookingReference}`,
       });
-      showToast('success', 'Refund processed', `Refund ${processTarget.refundNumber} has been processed.`);
+      showToast('success', 'Refund request submitted', `Refund ${processTarget.refundNumber} has been submitted. Its status will update as processing is confirmed.`);
       setProcessTarget(null);
       fetchRefunds(page);
     } catch (e: unknown) {
@@ -129,7 +129,8 @@ export const AdminRefundsPage: React.FC = () => {
             {eligibility.refundableAmount && (
               <p className="text-sm text-white">Refundable: <span className="font-bold">₹{Number(eligibility.refundableAmount).toLocaleString('en-IN')}</span></p>
             )}
-            {eligibility.message && <p className="text-xs text-slate-400 mt-1">{eligibility.message}</p>}
+            {eligibility.reason && <p className="text-xs text-slate-400 mt-1">{eligibility.reason}</p>}
+            {eligibility.policyDescription && <p className="text-xs text-slate-500 mt-1">{eligibility.policyDescription}</p>}
             {eligibility.eligible && (
               <button
                 onClick={() => {
@@ -142,8 +143,8 @@ export const AdminRefundsPage: React.FC = () => {
                     amount: eligibility.refundableAmount ?? 0,
                     amountPaise: 0,
                     currency: 'INR',
-                    reason: eligibility.reason,
-                    status: 'PENDING',
+                    reason: eligibility.refundReason ?? 'CUSTOMER_CANCELLATION',
+                    status: 'REQUESTED',
                     requestedAt: new Date().toISOString(),
                   });
                 }}
@@ -217,7 +218,7 @@ export const AdminRefundsPage: React.FC = () => {
                     <td className="px-4 py-4"><StatusBadge status={r.status} type="refund" /></td>
                     <td className="px-4 py-4 text-slate-400 text-xs">{new Date(r.requestedAt).toLocaleDateString('en-IN', { dateStyle: 'medium' })}</td>
                     <td className="px-4 py-4">
-                      {r.status === 'PENDING' && (
+                      {r.status === 'REQUESTED' && (
                         <button
                           onClick={() => setProcessTarget(r)}
                           className="px-3 py-1.5 text-xs text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/10 rounded-lg transition"
@@ -246,7 +247,7 @@ export const AdminRefundsPage: React.FC = () => {
       <ConfirmModal
         isOpen={!!processTarget}
         title="Process Refund"
-        description={`Process refund of ₹${Number(processTarget?.amount ?? 0).toLocaleString('en-IN')} for booking ${processTarget?.bookingReference}? This will trigger the payment gateway refund.`}
+        description={`Process refund of ₹${Number(processTarget?.amount ?? 0).toLocaleString('en-IN')} for booking ${processTarget?.bookingReference}? Demo payments are simulated without a gateway charge; real payments use their configured payment gateway.`}
         confirmLabel="Process Refund"
         isLoading={processing}
         onConfirm={handleProcessRefund}

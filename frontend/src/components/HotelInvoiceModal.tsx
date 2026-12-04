@@ -106,8 +106,26 @@ export const HotelInvoiceModal: React.FC<HotelInvoiceModalProps> = ({ booking, o
     && ['PAID', 'VERIFIED', 'COMPLETED'].includes((booking.paymentStatus || '').toUpperCase());
 
   const modalContent = (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md overflow-y-auto animate-fade-in">
-      <div className="relative w-full max-w-3xl bg-[#14161F] border border-white/20 rounded-3xl shadow-2xl overflow-hidden my-6 text-slate-100 flex flex-col max-h-[92vh]">
+    <div id="hotel-invoice-print-root" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md overflow-y-auto animate-fade-in">
+      <style>{`
+        @media print {
+          @page { size: A4; margin: 12mm; }
+          html, body { height: auto !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; background: #fff !important; }
+          body * { visibility: hidden !important; }
+          #hotel-invoice-print-root, #hotel-invoice-print-root * { visibility: visible !important; }
+          #hotel-invoice-print-root { position: static !important; display: block !important; width: 100% !important; height: auto !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; background: #fff !important; }
+          #hotel-invoice-modal-card { width: 100% !important; max-width: none !important; height: auto !important; max-height: none !important; margin: 0 !important; overflow: visible !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+          #printable-hotel-invoice { width: 100% !important; height: auto !important; max-height: none !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; border-radius: 0 !important; }
+          #printable-hotel-invoice .invoice-footer { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(0, 190px) !important; align-items: start !important; gap: 12px !important; break-inside: avoid !important; page-break-inside: avoid !important; }
+          #printable-hotel-invoice .invoice-footer-terms,
+          #printable-hotel-invoice .invoice-footer-signatory { min-width: 0 !important; max-width: 100% !important; overflow-wrap: anywhere !important; }
+          #printable-hotel-invoice .invoice-footer-signatory { border: 0 !important; border-left: 1px solid #e2e8f0 !important; padding: 0 0 0 12px !important; text-align: right !important; }
+          #printable-hotel-invoice .invoice-amount-words { overflow-wrap: anywhere !important; break-inside: avoid !important; page-break-inside: avoid !important; }
+          #printable-hotel-invoice th, #printable-hotel-invoice td { overflow-wrap: anywhere !important; }
+          .print\\:hidden { display: none !important; }
+        }
+      `}</style>
+      <div id="hotel-invoice-modal-card" className="relative w-full max-w-3xl bg-[#14161F] border border-white/20 rounded-3xl shadow-2xl overflow-hidden my-6 text-slate-100 flex flex-col max-h-[92vh]">
         
         {/* Top Action Bar (hidden when printed) */}
         <div className="p-4 sm:px-6 bg-[#181A24] border-b border-white/10 flex items-center justify-between print:hidden">
@@ -311,19 +329,19 @@ export const HotelInvoiceModal: React.FC<HotelInvoiceModalProps> = ({ booking, o
           </div>
 
           {/* Amount in Words */}
-          <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200/60 text-xs text-amber-950">
+          <div className="invoice-amount-words min-w-0 break-words [overflow-wrap:anywhere] p-3 rounded-xl bg-amber-50/70 border border-amber-200/60 text-xs text-amber-950">
             <span className="font-bold text-amber-900 uppercase tracking-wider text-[10px] mr-2">Amount in Words:</span>
             <strong className="font-semibold">{numberToIndianWords(booking.totalAmount)}</strong>
           </div>
 
           {/* Footer Terms & Signatory */}
-          <div className="border-t border-slate-200 pt-4 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-500 gap-4">
-            <div className="space-y-0.5">
+          <div className="invoice-footer grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,220px)] items-start border-t border-slate-200 pt-4 text-[11px] text-slate-500 gap-4">
+            <div className="invoice-footer-terms min-w-0 w-full space-y-1 break-words [overflow-wrap:anywhere]">
               <p>• This is a computer-generated tax invoice and requires no physical signature.</p>
               <p>• Hotel check-in requires a valid government photo ID (Aadhaar, Passport, or Voter ID).</p>
               <p>• Cancellation & refund terms governed by SmartTravel booking agreement.</p>
             </div>
-            <div className="text-center sm:text-right border-t sm:border-t-0 sm:border-l border-slate-200 pt-2 sm:pt-0 sm:pl-4">
+            <div className="invoice-footer-signatory min-w-0 w-full text-left sm:text-right border-t sm:border-t-0 sm:border-l border-slate-200 pt-2 sm:pt-0 sm:pl-4 break-words [overflow-wrap:anywhere]">
               <div className="font-bold text-slate-800">SmartTravel Technologies Pvt. Ltd.</div>
               <div className="text-[10px] text-emerald-600 font-semibold mt-0.5">Authorized Signatory & Seal</div>
             </div>
