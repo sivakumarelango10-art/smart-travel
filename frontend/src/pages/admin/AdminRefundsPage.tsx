@@ -9,7 +9,7 @@ import { ConfirmModal } from '../../components/admin/ConfirmModal';
 import { useAdminToast } from '../../components/admin/AdminToast';
 import { AdminRefund, RefundStatus, RefundEligibilityResponse } from '../../types/admin';
 
-const REFUND_STATUSES: RefundStatus[] = ['PENDING','PROCESSING','COMPLETED','FAILED','CANCELLED'];
+const REFUND_STATUSES: RefundStatus[] = ['REQUESTED','PROCESSING','COMPLETED','FAILED','REVERSED','CANCELLED'];
 
 export const AdminRefundsPage: React.FC = () => {
   const { showToast } = useAdminToast();
@@ -143,7 +143,7 @@ export const AdminRefundsPage: React.FC = () => {
                     amountPaise: 0,
                     currency: 'INR',
                     reason: eligibility.reason,
-                    status: 'PENDING',
+                    status: 'REQUESTED',
                     requestedAt: new Date().toISOString(),
                   });
                 }}
@@ -217,7 +217,7 @@ export const AdminRefundsPage: React.FC = () => {
                     <td className="px-4 py-4"><StatusBadge status={r.status} type="refund" /></td>
                     <td className="px-4 py-4 text-slate-400 text-xs">{new Date(r.requestedAt).toLocaleDateString('en-IN', { dateStyle: 'medium' })}</td>
                     <td className="px-4 py-4">
-                      {r.status === 'PENDING' && (
+                      {r.status === 'REQUESTED' && (
                         <button
                           onClick={() => setProcessTarget(r)}
                           className="px-3 py-1.5 text-xs text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/10 rounded-lg transition"
