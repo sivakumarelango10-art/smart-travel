@@ -60,6 +60,13 @@
             <artifactId>caffeine</artifactId>
         </dependency>
 
+        <!-- Decode and re-encode WebP uploads through the standard ImageIO API. -->
+        <dependency>
+            <groupId>com.github.usefulness</groupId>
+            <artifactId>webp-imageio</artifactId>
+            <version>0.11.0</version>
+        </dependency>
+
         <!-- JWT Token Management -->
         <dependency>
             <groupId>io.jsonwebtoken</groupId>
