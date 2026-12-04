@@ -12,6 +12,9 @@ import com.smarttravel.modules.booking.dto.BookingResponse;
 import com.smarttravel.modules.booking.dto.PassengerDto;
 import com.smarttravel.modules.booking.model.BookingStatus;
 import com.smarttravel.modules.booking.service.BookingService;
+import com.smarttravel.modules.payment.refund.dto.RefundResponse;
+import com.smarttravel.modules.payment.refund.model.RefundStatus;
+import com.smarttravel.modules.payment.refund.service.RefundService;
 import com.smarttravel.modules.flight.model.CabinClass;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -54,6 +57,9 @@ class BookingControllerTest {
 
     @MockBean
     private BookingService bookingService;
+
+    @MockBean
+    private RefundService refundService;
 
     @MockBean
     private com.smarttravel.common.security.JwtTokenProvider jwtTokenProvider;
@@ -220,6 +226,29 @@ class BookingControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.bookingReference").value("ST8K4P2Q"));
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/bookings/{id}/refund ensures refund details exist for a cancelled booking")
+    void testEnsureRefundForBooking() throws Exception {
+        RefundResponse refund = RefundResponse.builder()
+                .id("refund-1")
+                .refundNumber("RF-TEST12345678")
+                .bookingId("66c1e101f1a2b3c4d5e6f801")
+                .bookingReference("ST8K4P2Q")
+                .amount(new BigDecimal("5750.00"))
+                .amountPaise(575000L)
+                .status(RefundStatus.REQUESTED)
+                .build();
+        when(refundService.ensureRefundForCancelledBooking("66c1e101f1a2b3c4d5e6f801", "user-1", false))
+                .thenReturn(refund);
+
+        mockMvc.perform(post("/api/v1/bookings/66c1e101f1a2b3c4d5e6f801/refund")
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.refundNumber").value("RF-TEST12345678"))
+                .andExpect(jsonPath("$.data.status").value("REQUESTED"));
     }
 
     @Test
