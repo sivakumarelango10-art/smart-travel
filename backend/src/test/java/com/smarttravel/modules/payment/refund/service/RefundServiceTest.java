@@ -2,6 +2,7 @@ package com.smarttravel.modules.payment.refund.service;
 
 import com.smarttravel.common.exception.BadRequestException;
 import com.smarttravel.modules.booking.model.Booking;
+import com.smarttravel.modules.booking.model.BookingStatus;
 import com.smarttravel.modules.booking.repository.BookingRepository;
 import com.smarttravel.modules.notification.service.NotificationService;
 import com.smarttravel.modules.payment.gateway.RazorpayPaymentGateway;
@@ -311,6 +312,85 @@ class RefundServiceTest {
         assertThat(result.getGatewayRefundId()).isNull();
         assertThat(result.getRequestedAt()).isNotNull();
         verify(razorpayPaymentGateway, never()).refundPayment(anyString(), anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Missing refund for an already-cancelled booking is recovered using its original cancellation time")
+    void ensureRefundForCancelledBookingRecoversMissingRecord() {
+        Instant cancelledAt = Instant.parse("2026-12-01T10:00:00Z");
+        testBooking.setStatus(BookingStatus.CANCELLED);
+        testBooking.setCancelledAt(cancelledAt);
+        testBooking.setCancellationReason("Customer request");
+        testPayment.setPaymentMethod(PaymentMethod.DEMO);
+
+        RefundEligibilityResponse eligibility = RefundEligibilityResponse.builder()
+                .paymentId("pay-1")
+                .bookingId("book-1")
+                .eligible(true)
+                .refundableAmount(new BigDecimal("5190.00"))
+                .refundableAmountPaise(519000L)
+                .build();
+
+        when(bookingRepository.findByIdAndUserId("book-1", "user-1")).thenReturn(Optional.of(testBooking));
+        when(refundRepository.findFirstByBookingIdOrderByCreatedAtDesc("book-1")).thenReturn(Optional.empty());
+        when(paymentRepository.findFirstByBookingIdOrderByCreatedAtDesc("book-1")).thenReturn(Optional.of(testPayment));
+        when(paymentRepository.findById("pay-1")).thenReturn(Optional.of(testPayment));
+        when(bookingRepository.findById("book-1")).thenReturn(Optional.of(testBooking));
+        when(refundEligibilityService.checkPaymentRefundEligibility("pay-1", RefundReason.CUSTOMER_CANCELLATION, cancelledAt))
+                .thenReturn(eligibility);
+        when(refundRepository.save(any(Refund.class))).thenAnswer(invocation -> {
+            Refund refund = invocation.getArgument(0);
+            refund.setId("recovered-refund");
+            return refund;
+        });
+
+        RefundResponse result = refundService.ensureRefundForCancelledBooking("book-1", "user-1", false);
+
+        assertThat(result.getId()).isEqualTo("recovered-refund");
+        assertThat(result.getStatus()).isEqualTo(RefundStatus.REQUESTED);
+        assertThat(result.getAmount()).isEqualByComparingTo("5190.00");
+        verify(refundEligibilityService).checkPaymentRefundEligibility(
+                "pay-1", RefundReason.CUSTOMER_CANCELLATION, cancelledAt);
+        verify(refundEligibilityService, never()).checkPaymentRefundEligibility(
+                "pay-1", RefundReason.CUSTOMER_CANCELLATION);
+        verify(razorpayPaymentGateway, never()).refundPayment(anyString(), anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Refund recovery returns an existing refund without creating a duplicate")
+    void ensureRefundForCancelledBookingReturnsExistingRecord() {
+        testBooking.setStatus(BookingStatus.CANCELLED);
+        Refund existing = Refund.builder()
+                .id("already-created-refund")
+                .refundNumber("RF-EXISTING123")
+                .bookingId("book-1")
+                .userId("user-1")
+                .paymentId("pay-1")
+                .amount(new BigDecimal("5190.00"))
+                .status(RefundStatus.PROCESSING)
+                .build();
+        when(bookingRepository.findByIdAndUserId("book-1", "user-1")).thenReturn(Optional.of(testBooking));
+        when(refundRepository.findFirstByBookingIdOrderByCreatedAtDesc("book-1")).thenReturn(Optional.of(existing));
+
+        RefundResponse result = refundService.ensureRefundForCancelledBooking("book-1", "user-1", false);
+
+        assertThat(result.getId()).isEqualTo("already-created-refund");
+        assertThat(result.getStatus()).isEqualTo(RefundStatus.PROCESSING);
+        verifyNoInteractions(paymentRepository);
+        verify(razorpayPaymentGateway, never()).refundPayment(anyString(), anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Refund recovery rejects a booking that is not cancelled")
+    void ensureRefundForCancelledBookingRejectsActiveBooking() {
+        testBooking.setStatus(BookingStatus.CONFIRMED);
+        when(bookingRepository.findByIdAndUserId("book-1", "user-1")).thenReturn(Optional.of(testBooking));
+
+        assertThatThrownBy(() -> refundService.ensureRefundForCancelledBooking("book-1", "user-1", false))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("cancelled");
+        verifyNoInteractions(paymentRepository);
+        verifyNoInteractions(refundRepository);
     }
 
     @Test
