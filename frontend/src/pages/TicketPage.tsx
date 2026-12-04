@@ -220,10 +220,10 @@ export const TicketPage: React.FC = () => {
       </div>
 
       <div className="rounded-2xl bg-[#181A22] border border-white/10 p-5 flex flex-col sm:flex-row items-center gap-5">
-        <div className="bg-white rounded-xl p-2">
+        <div className="bg-white rounded-xl p-2 flex-shrink-0">
           <RealQRCode value={`${window.location.origin}/verify-ticket/${encodeURIComponent(ticket.verificationToken || ticket.ticketNumber)}`} size={128} />
         </div>
-        <div className="text-center sm:text-left">
+        <div className="min-w-0 w-full text-center sm:text-left break-words [overflow-wrap:anywhere]">
           <h3 className="text-white font-bold flex items-center justify-center sm:justify-start gap-2"><BookmarkCheck className="w-4 h-4 text-amber-400" /> Ticket verification QR</h3>
           <p className="text-xs text-slate-400 mt-1">Scan to verify this ticket, its booking status, and its recorded payment status in SmartTravel.</p>
         </div>
