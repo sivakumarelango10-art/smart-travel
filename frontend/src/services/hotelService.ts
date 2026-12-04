@@ -262,7 +262,7 @@ export const hotelService = {
   },
 
   /**
-   * Create a confirmed hotel reservation.
+   * Create a pending hotel reservation hold that becomes confirmed after payment.
    */
   async createBooking(request: import('../types/hotel').CreateHotelBookingRequest): Promise<import('../types/hotel').HotelBooking> {
     const response = await apiClient.post<ApiResponse<import('../types/hotel').HotelBooking>>(
