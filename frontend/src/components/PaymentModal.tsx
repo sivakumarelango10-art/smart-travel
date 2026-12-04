@@ -112,28 +112,21 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
     setPayLoading(true);
     setError(null);
     try {
-      const activeOrder = await ensureActiveOrder();
-      const mockPayId = `mock_pay_${Date.now()}`;
-      const mockSignature = `mock_sig_${Math.random().toString(36).substring(2)}`;
-
-      const verifyRes = await paymentService.verifyPayment({
-        razorpayOrderId: activeOrder.razorpayOrderId,
-        razorpayPaymentId: mockPayId,
-        razorpaySignature: mockSignature,
-      });
-
-      if (verifyRes.success) {
-        setPaymentSuccess(true);
-        setTimeout(() => {
-          onPaymentSuccess();
-        }, 1200);
-      } else {
-        setOrder(null);
-        setError(verifyRes.message || 'Instant payment verification was declined.');
+      const bookingId = booking.id;
+      if (!bookingId) {
+        throw new Error('Booking reference is missing. Please restart checkout.');
       }
+      const demoRes = await paymentService.completeDemoPayment(bookingId);
+      if (!demoRes.success || demoRes.data?.paymentStatus !== 'VERIFIED') {
+        throw new Error(demoRes.message || 'Demo payment could not be confirmed.');
+      }
+
+      setPaymentSuccess(true);
+      setTimeout(() => {
+        onPaymentSuccess();
+      }, 1200);
     } catch (err: any) {
-      setOrder(null);
-      setError(err.message || 'Instant payment failed');
+      setError(err?.message || 'Instant demo payment failed. Your booking has not been confirmed.');
     } finally {
       setPayLoading(false);
     }
