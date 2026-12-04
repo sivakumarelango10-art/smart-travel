@@ -157,6 +157,29 @@ public class BookingController {
         return ResponseEntity.ok(ApiResponse.success("Booking cancelled successfully", response));
     }
 
+    @PostMapping("/{id}/refund")
+    @Operation(
+            summary = "Ensure Refund Exists for Cancelled Booking",
+            description = "Returns an existing refund or safely initiates the missing refund for an already-cancelled booking with a verified payment. Repeated requests are idempotent."
+    )
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Refund details retrieved or refund initiation completed"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Booking is not cancelled, payment is not verified, or refund is not applicable"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Full authentication is required"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Booking not found or access denied")
+    })
+    public ResponseEntity<ApiResponse<RefundResponse>> ensureRefundForBooking(
+            @Parameter(description = "Booking MongoDB ID")
+            @PathVariable String id,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        String userId = principal != null ? principal.getId() : SecurityUtils.getRequiredCurrentUserId();
+        if (refundService == null) {
+            throw new IllegalStateException("Refund service is not available");
+        }
+        RefundResponse refund = refundService.ensureRefundForCancelledBooking(id, userId, false);
+        return ResponseEntity.ok(ApiResponse.success("Refund details retrieved successfully", refund));
+    }
+
     @GetMapping("/{id}/refund")
     @Operation(
             summary = "Get Refund Status for Booking",
