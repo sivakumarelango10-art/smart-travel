@@ -256,41 +256,40 @@ export const HotelReservationModal: React.FC<HotelReservationModalProps> = ({
       setRetryNotice(null);
 
       const pendingBooking = await ensurePendingHotelBooking(selectedMethod);
-      const orderRes = await paymentService.createPaymentOrder({
-        bookingId: pendingBooking.id,
-        notes: `Hotel booking ${pendingBooking.bookingReference} (${selectedMethod})`,
-      });
-      const activeOrder = orderRes.data;
-      if (!orderRes.success || !activeOrder?.razorpayOrderId) {
-        throw new Error(orderRes.message || 'Could not initialize payment order for reservation.');
+      const demoRes = await paymentService.completeDemoPayment(pendingBooking.id);
+      if (!demoRes.success || demoRes.data?.paymentStatus !== 'VERIFIED') {
+        throw new Error(demoRes.message || 'Demo payment could not be confirmed.');
       }
-
-      const simSuffix = `${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 8)}`;
-      const simPaymentId = `pay_sim_${simSuffix}`;
-      try {
-        const verifyRes = await paymentService.verifyPayment({
-          razorpayOrderId: activeOrder.razorpayOrderId,
-          razorpayPaymentId: simPaymentId,
-          razorpaySignature: `sim_sig_${simSuffix}`,
-        });
-        if (!verifyRes.success) {
-          throw new Error(verifyRes.message || 'Payment verification failed.');
-        }
-        await finalizeConfirmedBooking(pendingBooking.id);
-      } catch (verifyErr: any) {
-        setStep('PAYMENT');
-        setPaymentMethod('RAZORPAY');
-        setBookingError(
-          verifyErr?.message ||
-          `Reservation ${pendingBooking.bookingReference} is still on hold. Payment/booking verification did not complete. Check My Bookings before retrying.`
-        );
-      }
+      await finalizeConfirmedBooking(pendingBooking.id);
     } catch (err: any) {
-      setBookingError(err?.message || 'Failed to complete hotel reservation. Please try again.');
+      setBookingError(err?.message || 'Demo payment failed. The hotel reservation has not been confirmed.');
     } finally {
       setSubmitting(false);
       setRetryNotice(null);
     }
+  };
+
+  const handleClose = async () => {
+    const pending = pendingBookingRef.current;
+    if (pending && step !== 'CONFIRMED') {
+      try {
+        const current = await hotelService.getBooking(pending.id);
+        if (current.status === 'PENDING') {
+          await hotelService.cancelBooking(pending.id, 'Checkout cancelled before payment completed');
+        }
+        pendingBookingRef.current = null;
+        try {
+          const local: HotelBooking[] = JSON.parse(localStorage.getItem('smarttravel_local_hotel_bookings') || '[]');
+          localStorage.setItem('smarttravel_local_hotel_bookings', JSON.stringify(
+            local.filter((item) => item.id !== pending.id && item.bookingReference !== pending.bookingReference)
+          ));
+        } catch {}
+      } catch (err: any) {
+        setBookingError(err?.message || 'Could not cancel the pending room hold. Please retry before closing.');
+        return;
+      }
+    }
+    onClose();
   };
 
   const handleQuickOneClickReserve = async () => {
