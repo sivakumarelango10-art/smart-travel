@@ -115,7 +115,7 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     @Override
-    public PaymentOrderResponse createPaymentOrder(PaymentOrderCreateRequest request, String userId, String userEmail) {
+    public synchronized PaymentOrderResponse createPaymentOrder(PaymentOrderCreateRequest request, String userId, String userEmail) {
         String bookingId = request.getBookingId();
         log.info("Initiating payment order creation for booking ID: {} (user: {})", bookingId, userId);
 
@@ -362,7 +362,7 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     @Override
-    public PaymentResponse completeDemoPayment(String bookingId, String userId, String userEmail) {
+    public synchronized PaymentResponse completeDemoPayment(String bookingId, String userId, String userEmail) {
         if (!demoPaymentsEnabled) {
             throw new ConflictException("Demo payments are disabled");
         }

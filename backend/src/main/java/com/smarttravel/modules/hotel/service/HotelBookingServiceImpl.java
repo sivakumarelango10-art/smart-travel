@@ -199,7 +199,7 @@ public class HotelBookingServiceImpl implements HotelBookingService {
 
     @Override
     @Transactional
-    public HotelBookingDto.HotelBookingResponse cancelBooking(String bookingId, String userId, String reason) {
+    public synchronized HotelBookingDto.HotelBookingResponse cancelBooking(String bookingId, String userId, String reason) {
         HotelBooking booking = hotelBookingRepository.findById(bookingId)
                 .orElseThrow(() -> new ResourceNotFoundException("HotelBooking", "id", bookingId));
 

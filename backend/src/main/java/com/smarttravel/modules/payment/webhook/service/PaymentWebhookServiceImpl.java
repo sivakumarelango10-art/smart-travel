@@ -217,7 +217,9 @@ public class PaymentWebhookServiceImpl implements PaymentWebhookService {
                 }
                 auditEvent.setProcessingStatus(WebhookProcessingStatus.PROCESSED);
                 auditEvent.setProcessedAt(Instant.now());
-            } else if ("refund.processed".equals(eventType)) {
+            } else if ("refund.processed".equals(eventType)
+                    || "refund.failed".equals(eventType)
+                    || "refund.reversed".equals(eventType)) {
                 if (refundService == null || gatewayRefundId == null || gatewayRefundId.isBlank()
                         || gatewayRefundStatus == null || gatewayRefundStatus.isBlank()) {
                     throw new IllegalStateException("Refund webhook is missing a refund service, refund ID, or provider status");

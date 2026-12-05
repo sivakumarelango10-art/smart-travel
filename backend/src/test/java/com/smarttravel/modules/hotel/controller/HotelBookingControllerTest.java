@@ -134,6 +134,75 @@ class HotelBookingControllerTest {
         verify(refundService).processDemoHotelRefund(anyString(), anyString(), anyString(), anyString(), any(), anyString());
     }
 
+    @Test
+    @DisplayName("Hotel cancellation initiates Razorpay refund for verified Razorpay payments")
+    void cancellationInitiatesRazorpayRefundForVerifiedRazorpayPayment() {
+        HotelBookingDto.HotelBookingResponse booking = cancelledBooking(new BigDecimal("1250.00"));
+        Payment payment = Payment.builder()
+                .id("payment-rzp-1")
+                .bookingId("hotel-booking-1")
+                .bookingReference("HTL-123ABC")
+                .userId("user-1")
+                .paymentMethod(PaymentMethod.RAZORPAY)
+                .paymentStatus(PaymentStatus.VERIFIED)
+                .amount(new BigDecimal("2000.00"))
+                .amountPaise(200000L)
+                .build();
+        when(hotelBookingService.cancelBooking("hotel-booking-1", "user-1", "Customer requested cancellation"))
+                .thenReturn(booking);
+        when(paymentRepository.findFirstByBookingIdOrderByCreatedAtDesc("hotel-booking-1"))
+                .thenReturn(Optional.of(payment));
+        when(refundService.processRefund(eq("payment-rzp-1"), any(), eq("user-1")))
+                .thenReturn(RefundResponse.builder().id("refund-rzp-1").status(RefundStatus.PROCESSING).build());
+
+        var response = controller.cancelBooking(
+                "hotel-booking-1",
+                new HotelBookingDto.CancelHotelBookingRequest("Customer requested cancellation"),
+                null);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        verify(refundService).processRefund(eq("payment-rzp-1"), any(), eq("user-1"));
+        verify(refundService, never()).processDemoHotelRefund(anyString(), anyString(), anyString(), anyString(), any(), anyString());
+    }
+
+    @Test
+    @DisplayName("Missing Razorpay hotel refund is recovered using the saved booking payment")
+    void ensureRefundRecoversMissingRazorpayHotelRefund() {
+        HotelBookingDto.HotelBookingResponse booking = cancelledBooking(new BigDecimal("1250.00"));
+        Payment payment = Payment.builder()
+                .id("payment-rzp-1")
+                .bookingId("hotel-booking-1")
+                .bookingReference("HTL-123ABC")
+                .userId("user-1")
+                .paymentMethod(PaymentMethod.RAZORPAY)
+                .paymentStatus(PaymentStatus.VERIFIED)
+                .amount(new BigDecimal("2000.00"))
+                .amountPaise(200000L)
+                .build();
+        RefundResponse refund = RefundResponse.builder()
+                .id("refund-rzp-1")
+                .refundNumber("RF-RZP123")
+                .paymentId("payment-rzp-1")
+                .bookingId("hotel-booking-1")
+                .bookingReference("HTL-123ABC")
+                .amount(new BigDecimal("1250.00"))
+                .status(RefundStatus.PROCESSING)
+                .build();
+
+        when(hotelBookingService.getBookingById("hotel-booking-1", "user-1")).thenReturn(booking);
+        when(refundService.getRefundByBookingId("hotel-booking-1", "user-1", false))
+                .thenThrow(new ResourceNotFoundException("Refund", "bookingId", "hotel-booking-1"));
+        when(paymentRepository.findFirstByBookingIdOrderByCreatedAtDesc("hotel-booking-1"))
+                .thenReturn(Optional.of(payment));
+        when(refundService.processRefund(eq("payment-rzp-1"), any(), eq("user-1"))).thenReturn(refund);
+
+        var response = controller.ensureRefundForBooking("hotel-booking-1", null);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        verify(refundService).processRefund(eq("payment-rzp-1"), any(), eq("user-1"));
+        verify(refundService, never()).processDemoHotelRefund(anyString(), anyString(), anyString(), anyString(), any(), anyString());
+    }
+
     private static HotelBookingDto.HotelBookingResponse cancelledBooking(BigDecimal refundAmount) {
         Instant now = Instant.now();
         return new HotelBookingDto.HotelBookingResponse(

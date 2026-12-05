@@ -97,9 +97,9 @@ export const HotelInvoiceModal: React.FC<HotelInvoiceModalProps> = ({ booking, o
     : new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 
   // Calculate GST: 6% CGST + 6% SGST
-  const totalTax = booking.taxAmount || Math.round(booking.baseAmount * 0.12);
-  const cgstAmount = Math.round(totalTax / 2);
-  const sgstAmount = totalTax - cgstAmount;
+  const totalTax = booking.taxAmount ?? Math.round(booking.baseAmount * 0.12 * 100) / 100;
+  const cgstAmount = Math.round((totalTax / 2) * 100) / 100;
+  const sgstAmount = Math.round((totalTax - cgstAmount) * 100) / 100;
 
   const verificationUrl = `${window.location.origin}/verify/hotel/${encodeURIComponent(booking.verificationToken || booking.bookingReference)}`;
   const isPaymentVerified = booking.status === 'CONFIRMED'

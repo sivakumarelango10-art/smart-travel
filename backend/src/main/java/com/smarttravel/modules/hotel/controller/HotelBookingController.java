@@ -12,7 +12,9 @@ import com.smarttravel.modules.payment.model.Payment;
 import com.smarttravel.modules.payment.model.PaymentMethod;
 import com.smarttravel.modules.payment.model.PaymentStatus;
 import com.smarttravel.modules.payment.repository.PaymentRepository;
+import com.smarttravel.modules.payment.refund.dto.RefundProcessRequest;
 import com.smarttravel.modules.payment.refund.dto.RefundResponse;
+import com.smarttravel.modules.payment.refund.model.RefundReason;
 import com.smarttravel.modules.payment.refund.service.RefundService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -121,30 +123,38 @@ public class HotelBookingController {
         String reason = request != null ? request.cancellationReason() : "Traveler requested cancellation";
         HotelBookingDto.HotelBookingResponse cancelled = hotelBookingService.cancelBooking(id, userId, reason);
 
-        // Demo payments must create a persistent simulated refund record without calling
-        // the Razorpay gateway. Real Razorpay hotel payment behavior is left unchanged.
+        // Persist a refund record for verified payments without failing an already-saved
+        // cancellation if refund creation fails; recovery remains available on details.
         if (refundService != null && paymentRepository != null
                 && cancelled.refundAmount() != null
                 && cancelled.refundAmount().compareTo(java.math.BigDecimal.ZERO) > 0) {
             try {
                 Payment payment = paymentRepository.findFirstByBookingIdOrderByCreatedAtDesc(cancelled.id())
-                        .filter(p -> p.getPaymentMethod() == PaymentMethod.DEMO)
+                        .filter(p -> p.getPaymentStatus() == PaymentStatus.VERIFIED)
                         .orElse(null);
                 if (payment != null) {
-                    refundService.processDemoHotelRefund(
-                            payment.getId(),
-                            cancelled.id(),
-                            cancelled.bookingReference(),
-                            userId,
-                            cancelled.refundAmount(),
-                            reason
-                    );
+                    if (payment.getPaymentMethod() == PaymentMethod.DEMO) {
+                        refundService.processDemoHotelRefund(
+                                payment.getId(),
+                                cancelled.id(),
+                                cancelled.bookingReference(),
+                                userId,
+                                cancelled.refundAmount(),
+                                reason
+                        );
+                    } else if (payment.getPaymentMethod() == PaymentMethod.RAZORPAY) {
+                        refundService.processRefund(
+                                payment.getId(),
+                                new RefundProcessRequest(RefundReason.CUSTOMER_CANCELLATION, reason),
+                                userId
+                        );
+                    }
                 }
             } catch (Exception ex) {
                 // Cancellation has already been saved. Do not report the cancellation as
                 // failed just because refund persistence failed; the details endpoint can
                 // safely retry creation using the amount saved on the cancelled booking.
-                log.error("Hotel booking {} was cancelled, but demo refund creation failed. "
+                log.error("Hotel booking {} was cancelled, but refund creation failed. "
                         + "Refund recovery is available from the booking details screen.",
                         cancelled.bookingReference(), ex);
             }
@@ -189,24 +199,34 @@ public class HotelBookingController {
                 || !java.util.Objects.equals(payment.getBookingReference(), booking.bookingReference())) {
             throw new ResourceNotFoundException("Payment", "bookingId", id);
         }
-        if (payment.getPaymentMethod() != PaymentMethod.DEMO) {
-            throw new BadRequestException("No persisted refund record exists. Automatic recovery is currently available only for demo hotel payments.");
-        }
         if (payment.getPaymentStatus() != PaymentStatus.VERIFIED) {
             throw new BadRequestException("The hotel payment is not verified; a refund cannot be initiated");
         }
 
-        // Reuse the server-calculated amount saved at cancellation. Never recalculate
-        // against today's date because that could change the customer's refund tier.
-        RefundResponse recovered = refundService.processDemoHotelRefund(
-                payment.getId(),
-                booking.id(),
-                booking.bookingReference(),
-                userId,
-                refundAmount,
-                booking.cancellationReason()
-        );
-        return ResponseEntity.ok(ApiResponse.success("Hotel refund details retrieved or recovered successfully", recovered));
+        if (payment.getPaymentMethod() == PaymentMethod.DEMO) {
+            // Reuse the server-calculated amount saved at cancellation. Never recalculate
+            // against today's date because that could change the customer's refund tier.
+            RefundResponse recovered = refundService.processDemoHotelRefund(
+                    payment.getId(),
+                    booking.id(),
+                    booking.bookingReference(),
+                    userId,
+                    refundAmount,
+                    booking.cancellationReason()
+            );
+            return ResponseEntity.ok(ApiResponse.success("Hotel refund details retrieved or recovered successfully", recovered));
+        }
+
+        if (payment.getPaymentMethod() == PaymentMethod.RAZORPAY) {
+            RefundResponse recovered = refundService.processRefund(
+                    payment.getId(),
+                    new RefundProcessRequest(RefundReason.CUSTOMER_CANCELLATION, booking.cancellationReason()),
+                    userId
+            );
+            return ResponseEntity.ok(ApiResponse.success("Hotel refund details retrieved or recovered successfully", recovered));
+        }
+
+        throw new BadRequestException("Automatic refund recovery is not supported for payment method: " + payment.getPaymentMethod());
     }
 
     @Operation(summary = "Get Refund Details for a Hotel Booking")

@@ -378,4 +378,42 @@ class PaymentWebhookServiceTest {
         verify(refundService).applyGatewayRefundStatus("rfnd_12345", "processed");
         verify(reconciliationService, never()).reconcilePaymentSuccess(anyString(), anyString(), anyLong(), anyString(), anyString());
     }
+
+    @Test
+    @DisplayName("Handle Webhook: refund.failed and refund.reversed update the matching local refund")
+    void testRefundFailedAndReversedWebhooksAreReconciled() {
+        for (String[] pair : new String[][]{
+                {"evt_refund_fail_1", "refund.failed", "rfnd_fail_1", "failed"},
+                {"evt_refund_rev_1", "refund.reversed", "rfnd_rev_1", "reversed"}
+        }) {
+            String json = """
+                    {
+                      "event_id": "%s",
+                      "event": "%s",
+                      "payload": {
+                        "refund": {
+                          "entity": {
+                            "id": "%s",
+                            "payment_id": "pay_12345",
+                            "amount": 10000,
+                            "currency": "INR",
+                            "status": "%s"
+                          }
+                        }
+                      }
+                    }
+                    """.formatted(pair[0], pair[1], pair[2], pair[3]);
+            byte[] payload = json.getBytes(StandardCharsets.UTF_8);
+
+            when(webhookVerifier.verifyWebhookSignature(payload, "valid_sig")).thenReturn(true);
+            when(webhookVerifier.calculatePayloadHash(payload)).thenReturn("hash-" + pair[0]);
+            when(webhookEventRepository.findByEventId(pair[0])).thenReturn(Optional.empty());
+            when(webhookEventRepository.save(any(PaymentWebhookEvent.class))).thenAnswer(i -> i.getArgument(0));
+
+            PaymentWebhookEvent event = webhookService.handleWebhook(payload, "valid_sig");
+
+            assertThat(event.getProcessingStatus()).isEqualTo(WebhookProcessingStatus.PROCESSED);
+            verify(refundService).applyGatewayRefundStatus(pair[2], pair[3]);
+        }
+    }
 }
