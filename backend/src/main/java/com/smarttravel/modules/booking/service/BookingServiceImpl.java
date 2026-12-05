@@ -374,7 +374,7 @@ public class BookingServiceImpl implements BookingService {
     }
 
     @Override
-    public BookingResponse cancelBooking(String id, BookingCancelRequest request, String userId, boolean isAdmin) {
+    public synchronized BookingResponse cancelBooking(String id, BookingCancelRequest request, String userId, boolean isAdmin) {
         log.info("Processing booking cancellation for ID: {} (user: {}, isAdmin: {})", id, userId, isAdmin);
 
         Booking booking;
