@@ -5,6 +5,8 @@ import com.smarttravel.common.exception.ResourceNotFoundException;
 import com.smarttravel.modules.booking.model.Booking;
 import com.smarttravel.modules.booking.model.BookingStatus;
 import com.smarttravel.modules.booking.repository.BookingRepository;
+import com.smarttravel.modules.hotel.model.HotelBooking;
+import com.smarttravel.modules.hotel.repository.HotelBookingRepository;
 import com.smarttravel.modules.notification.service.NotificationService;
 import com.smarttravel.modules.payment.gateway.RazorpayPaymentGateway;
 import com.smarttravel.modules.payment.gateway.dto.RazorpayRefundDto;
@@ -52,6 +54,9 @@ class RefundServiceTest {
 
     @Mock
     private BookingRepository bookingRepository;
+
+    @Mock
+    private HotelBookingRepository hotelBookingRepository;
 
     @Mock
     private RefundEligibilityService refundEligibilityService;
@@ -549,5 +554,87 @@ class RefundServiceTest {
         assertThatThrownBy(() -> refundService.processRefund("pay-1", new RefundProcessRequest(RefundReason.FLIGHT_CANCELLED, "Flight cancelled"), "admin@smarttravel.com"))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("Payment is not eligible for refund");
+    }
+
+    @Test
+    @DisplayName("Should process Razorpay hotel refund using saved cancellation amount")
+    void shouldProcessRazorpayHotelRefundUsingSavedCancelledAmount() {
+        Payment hotelPayment = Payment.builder()
+                .id("pay-hotel-1")
+                .bookingId("hbk-1")
+                .bookingReference("HTL-999XYZ")
+                .userId("user-1")
+                .razorpayPaymentId("pay_rzp_hotel_1")
+                .amount(new BigDecimal("4000.00"))
+                .amountPaise(400000L)
+                .currency("INR")
+                .paymentMethod(PaymentMethod.RAZORPAY)
+                .paymentStatus(PaymentStatus.VERIFIED)
+                .build();
+        HotelBooking hotelBooking = HotelBooking.builder()
+                .id("hbk-1")
+                .bookingReference("HTL-999XYZ")
+                .userId("user-1")
+                .totalAmount(new BigDecimal("4000.00"))
+                .refundAmount(new BigDecimal("2000.00"))
+                .status(BookingStatus.CANCELLED)
+                .cancellationReason("Plan changed")
+                .build();
+
+        when(paymentRepository.findById("pay-hotel-1")).thenReturn(Optional.of(hotelPayment));
+        when(bookingRepository.findById("hbk-1")).thenReturn(Optional.empty());
+        when(hotelBookingRepository.findById("hbk-1")).thenReturn(Optional.of(hotelBooking));
+        when(refundRepository.findFirstByPaymentIdOrderByCreatedAtDesc("pay-hotel-1")).thenReturn(Optional.empty());
+        when(refundRepository.save(any(Refund.class))).thenAnswer(i -> i.getArgument(0));
+        when(razorpayPaymentGateway.refundPayment(eq("pay_rzp_hotel_1"), eq(200000L), anyString(), anyString()))
+                .thenReturn(RazorpayRefundDto.builder()
+                        .id("rfnd_hotel_1")
+                        .paymentId("pay_rzp_hotel_1")
+                        .amount(200000L)
+                        .status("processed")
+                        .build());
+
+        RefundResponse response = refundService.processRefund(
+                "pay-hotel-1",
+                new RefundProcessRequest(RefundReason.CUSTOMER_CANCELLATION, "Plan changed"),
+                "user-1");
+
+        assertThat(response.getStatus()).isEqualTo(RefundStatus.COMPLETED);
+        assertThat(response.getAmount()).isEqualByComparingTo(new BigDecimal("2000.00"));
+        assertThat(response.getAmountPaise()).isEqualTo(200000L);
+        verify(razorpayPaymentGateway).refundPayment(eq("pay_rzp_hotel_1"), eq(200000L), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Should send notification when demo refund completes and safely reject null userId on lookup")
+    void shouldNotifyOnDemoCompletionAndSafelyHandleNullRefundUserId() {
+        Refund pending = Refund.builder()
+                .id("ref-demo-1")
+                .refundNumber("RF-DEMO1")
+                .paymentId("pay-1")
+                .bookingId("book-1")
+                .bookingReference("PNR123")
+                .userId("user-1")
+                .amount(new BigDecimal("1000.00"))
+                .amountPaise(100000L)
+                .status(RefundStatus.PROCESSING)
+                .requestedAt(Instant.now().minus(4, ChronoUnit.MINUTES))
+                .build();
+        testPayment.setPaymentMethod(PaymentMethod.DEMO);
+
+        when(refundRepository.findByStatusIn(anyList())).thenReturn(List.of(pending));
+        when(paymentRepository.findById("pay-1")).thenReturn(Optional.of(testPayment));
+        when(bookingRepository.findById("book-1")).thenReturn(Optional.of(testBooking));
+        when(refundRepository.save(any(Refund.class))).thenAnswer(i -> i.getArgument(0));
+
+        refundService.advanceDemoRefundLifecycle();
+
+        assertThat(pending.getStatus()).isEqualTo(RefundStatus.COMPLETED);
+        verify(notificationService).sendNotification(any());
+
+        Refund nullUserRefund = Refund.builder().id("ref-null").userId(null).build();
+        when(refundRepository.findById("ref-null")).thenReturn(Optional.of(nullUserRefund));
+        assertThatThrownBy(() -> refundService.getRefundById("ref-null", "user-1", false))
+                .isInstanceOf(ResourceNotFoundException.class);
     }
 }

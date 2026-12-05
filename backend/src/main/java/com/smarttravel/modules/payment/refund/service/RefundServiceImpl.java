@@ -6,6 +6,8 @@ import com.smarttravel.common.exception.ResourceNotFoundException;
 import com.smarttravel.modules.booking.model.Booking;
 import com.smarttravel.modules.booking.model.BookingStatus;
 import com.smarttravel.modules.booking.repository.BookingRepository;
+import com.smarttravel.modules.hotel.model.HotelBooking;
+import com.smarttravel.modules.hotel.repository.HotelBookingRepository;
 import com.smarttravel.modules.notification.dto.NotificationSendRequest;
 import com.smarttravel.modules.notification.model.NotificationChannel;
 import com.smarttravel.modules.notification.model.NotificationType;
@@ -53,10 +55,30 @@ public class RefundServiceImpl implements RefundService {
     private final RefundRepository refundRepository;
     private final PaymentRepository paymentRepository;
     private final BookingRepository bookingRepository;
+    private final HotelBookingRepository hotelBookingRepository;
     private final RefundEligibilityService refundEligibilityService;
     private final RefundStateMachine refundStateMachine;
     private final RazorpayPaymentGateway razorpayPaymentGateway;
     private final NotificationService notificationService;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public RefundServiceImpl(RefundRepository refundRepository,
+                             PaymentRepository paymentRepository,
+                             BookingRepository bookingRepository,
+                             @org.springframework.beans.factory.annotation.Autowired(required = false) HotelBookingRepository hotelBookingRepository,
+                             RefundEligibilityService refundEligibilityService,
+                             RefundStateMachine refundStateMachine,
+                             RazorpayPaymentGateway razorpayPaymentGateway,
+                             NotificationService notificationService) {
+        this.refundRepository = refundRepository;
+        this.paymentRepository = paymentRepository;
+        this.bookingRepository = bookingRepository;
+        this.hotelBookingRepository = hotelBookingRepository;
+        this.refundEligibilityService = refundEligibilityService;
+        this.refundStateMachine = refundStateMachine;
+        this.razorpayPaymentGateway = razorpayPaymentGateway;
+        this.notificationService = notificationService;
+    }
 
     public RefundServiceImpl(RefundRepository refundRepository,
                              PaymentRepository paymentRepository,
@@ -65,13 +87,8 @@ public class RefundServiceImpl implements RefundService {
                              RefundStateMachine refundStateMachine,
                              RazorpayPaymentGateway razorpayPaymentGateway,
                              NotificationService notificationService) {
-        this.refundRepository = refundRepository;
-        this.paymentRepository = paymentRepository;
-        this.bookingRepository = bookingRepository;
-        this.refundEligibilityService = refundEligibilityService;
-        this.refundStateMachine = refundStateMachine;
-        this.razorpayPaymentGateway = razorpayPaymentGateway;
-        this.notificationService = notificationService;
+        this(refundRepository, paymentRepository, bookingRepository, null,
+                refundEligibilityService, refundStateMachine, razorpayPaymentGateway, notificationService);
     }
 
     @Override
@@ -88,7 +105,10 @@ public class RefundServiceImpl implements RefundService {
                 .orElseThrow(() -> new ResourceNotFoundException("Payment", "id", paymentId));
 
         Booking booking = bookingRepository.findById(payment.getBookingId()).orElse(null);
-        if (booking == null && payment.getPaymentMethod() == PaymentMethod.DEMO) {
+        HotelBooking hotelBooking = (booking == null && hotelBookingRepository != null)
+                ? hotelBookingRepository.findById(payment.getBookingId()).orElse(null)
+                : null;
+        if (booking == null && hotelBooking == null && payment.getPaymentMethod() == PaymentMethod.DEMO) {
             // Demo hotel refunds are created during hotel cancellation. An admin retry
             // must return that persisted record instead of requiring a flight Booking
             // or submitting a simulated transaction to Razorpay.
@@ -98,8 +118,11 @@ public class RefundServiceImpl implements RefundService {
                             "Demo hotel refunds are created automatically when the reservation is cancelled"
                     ));
         }
-        if (booking == null) {
+        if (booking == null && hotelBooking == null) {
             throw new ResourceNotFoundException("Booking", "id", payment.getBookingId());
+        }
+        if (hotelBooking != null) {
+            return processHotelRefundInternal(payment, hotelBooking, request, createdBy);
         }
 
         RefundReason reason = request != null && request.getReason() != null ? request.getReason() : RefundReason.FLIGHT_CANCELLED;
@@ -127,7 +150,7 @@ public class RefundServiceImpl implements RefundService {
                         existing.setProcessedAt(Instant.now());
                         existing = refundRepository.save(existing);
                     }
-                    return submitRefund(existing, booking);
+                    return submitRefund(existing, booking.getId(), booking.getBookingReference(), booking.getFlightId());
                 }
                 log.info("Payment ID: {} already has a terminal refund record: {}", paymentId, existing.getId());
                 return toDto(existing);
@@ -171,7 +194,101 @@ public class RefundServiceImpl implements RefundService {
         refund.setProcessedAt(Instant.now());
         refund = refundRepository.save(refund);
 
-        return submitRefund(refund, booking);
+        return submitRefund(refund, booking.getId(), booking.getBookingReference(), booking.getFlightId());
+    }
+
+    private RefundResponse processHotelRefundInternal(Payment payment, HotelBooking hotelBooking,
+                                                      RefundProcessRequest request, String createdBy) {
+        if (payment.getPaymentMethod() == PaymentMethod.DEMO) {
+            Optional<Refund> existingDemo = refundRepository.findFirstByPaymentIdOrderByCreatedAtDesc(payment.getId());
+            if (existingDemo.isPresent()) {
+                return toDto(existingDemo.get());
+            }
+            if (hotelBooking.getStatus() == BookingStatus.CANCELLED
+                    && hotelBooking.getRefundAmount() != null
+                    && hotelBooking.getRefundAmount().compareTo(BigDecimal.ZERO) > 0) {
+                String desc = request != null && request.getDescription() != null
+                        ? request.getDescription()
+                        : hotelBooking.getCancellationReason();
+                return processDemoHotelRefund(
+                        payment.getId(),
+                        hotelBooking.getId(),
+                        hotelBooking.getBookingReference(),
+                        hotelBooking.getUserId(),
+                        hotelBooking.getRefundAmount(),
+                        desc
+                );
+            }
+            throw new BadRequestException("Demo hotel refunds are created automatically when the reservation is cancelled");
+        }
+
+        Optional<Refund> existingOpt = refundRepository.findFirstByPaymentIdOrderByCreatedAtDesc(payment.getId());
+        if (existingOpt.isPresent()) {
+            Refund existing = existingOpt.get();
+            if (existing.getStatus() == RefundStatus.REQUESTED) {
+                refundStateMachine.validateTransition(RefundStatus.REQUESTED, RefundStatus.PROCESSING);
+                existing.setStatus(RefundStatus.PROCESSING);
+                existing.setProcessedAt(Instant.now());
+                existing = refundRepository.save(existing);
+            }
+            if (existing.getStatus() == RefundStatus.PROCESSING) {
+                return submitRefund(existing, hotelBooking.getId(), hotelBooking.getBookingReference(), null);
+            }
+            return toDto(existing);
+        }
+
+        if (payment.getPaymentStatus() != PaymentStatus.VERIFIED) {
+            throw new BadRequestException("Payment is not verified; only captured/verified payments are eligible for refund.");
+        }
+
+        BigDecimal refundableAmount = hotelBooking.getStatus() == BookingStatus.CANCELLED && hotelBooking.getRefundAmount() != null
+                ? hotelBooking.getRefundAmount()
+                : payment.getAmount();
+        if (refundableAmount == null || refundableAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BadRequestException("No monetary refund is applicable for this hotel booking");
+        }
+        if (payment.getAmount() != null && refundableAmount.compareTo(payment.getAmount()) > 0) {
+            refundableAmount = payment.getAmount();
+        }
+
+        BigDecimal normalizedAmount = refundableAmount.setScale(2, java.math.RoundingMode.HALF_UP);
+        long amountPaise = normalizedAmount.movePointRight(2).longValueExact();
+        if (payment.getAmountPaise() != null && amountPaise > payment.getAmountPaise()) {
+            amountPaise = payment.getAmountPaise();
+        }
+
+        RefundReason reason = request != null && request.getReason() != null
+                ? request.getReason()
+                : RefundReason.CUSTOMER_CANCELLATION;
+        String description = request != null && request.getDescription() != null
+                ? request.getDescription()
+                : hotelBooking.getCancellationReason();
+
+        Refund refund = Refund.builder()
+                .refundNumber(generateRefundNumber())
+                .paymentId(payment.getId())
+                .razorpayPaymentId(payment.getRazorpayPaymentId())
+                .bookingId(hotelBooking.getId())
+                .bookingReference(hotelBooking.getBookingReference())
+                .userId(hotelBooking.getUserId())
+                .amount(normalizedAmount)
+                .amountPaise(amountPaise)
+                .currency(payment.getCurrency() != null ? payment.getCurrency() : "INR")
+                .reason(reason)
+                .description(description)
+                .status(RefundStatus.REQUESTED)
+                .createdBy(createdBy)
+                .requestedAt(Instant.now())
+                .build();
+
+        refund = refundRepository.save(refund);
+
+        refundStateMachine.validateTransition(refund.getStatus(), RefundStatus.PROCESSING);
+        refund.setStatus(RefundStatus.PROCESSING);
+        refund.setProcessedAt(Instant.now());
+        refund = refundRepository.save(refund);
+
+        return submitRefund(refund, hotelBooking.getId(), hotelBooking.getBookingReference(), null);
     }
 
     /**
@@ -179,7 +296,7 @@ public class RefundServiceImpl implements RefundService {
      * as Razorpay's idempotency key. A timeout is an unknown outcome, not a definite
      * failure: keep the record PROCESSING so the next attempt reuses the same key.
      */
-    private RefundResponse submitRefund(Refund refund, Booking booking) {
+    private RefundResponse submitRefund(Refund refund, String bookingId, String bookingReference, String flightId) {
         String providerPaymentId = refund.getRazorpayPaymentId();
         if (providerPaymentId == null || providerPaymentId.isBlank()) {
             refund.setFailureReason("A captured Razorpay payment ID is unavailable; manual review is required.");
@@ -220,7 +337,7 @@ public class RefundServiceImpl implements RefundService {
                 refund = refundRepository.save(refund);
                 log.info("Refund {} completed by Razorpay for payment ID: {} (Gateway Ref: {})",
                         refund.getRefundNumber(), refund.getPaymentId(), gatewayRes.getId());
-                sendRefundNotification(refund, booking);
+                sendRefundNotification(refund, bookingId, bookingReference, flightId);
                 return toDto(refund);
             }
 
@@ -340,7 +457,7 @@ public class RefundServiceImpl implements RefundService {
             return toDto(existingRefund);
         }
 
-        BigDecimal normalizedAmount = amount.setScale(2, java.math.RoundingMode.UNNECESSARY);
+        BigDecimal normalizedAmount = amount.setScale(2, java.math.RoundingMode.HALF_UP);
         long amountPaise = normalizedAmount.movePointRight(2).longValueExact();
         Instant requestedAt = Instant.now();
         Refund refund = Refund.builder()
@@ -401,8 +518,12 @@ public class RefundServiceImpl implements RefundService {
                     refund.setStatus(RefundStatus.COMPLETED);
                     refund.setCompletedAt(now);
                     refund.setFailureReason(null);
-                    refundRepository.save(refund);
-                    log.info("Demo refund {} completed without a gateway transaction", refund.getRefundNumber());
+                    Refund completed = refundRepository.save(refund);
+                    log.info("Demo refund {} completed without a gateway transaction", completed.getRefundNumber());
+                    String flightId = bookingRepository.findById(completed.getBookingId())
+                            .map(Booking::getFlightId)
+                            .orElse(null);
+                    sendRefundNotification(completed, completed.getBookingId(), completed.getBookingReference(), flightId);
                 }
             } catch (Exception ex) {
                 log.warn("Could not advance demo refund {}: {}", refund.getRefundNumber(), ex.getMessage());
@@ -443,7 +564,10 @@ public class RefundServiceImpl implements RefundService {
             Refund completedRefund = refundRepository.save(refund);
 
             bookingRepository.findById(completedRefund.getBookingId())
-                    .ifPresent(booking -> sendRefundNotification(completedRefund, booking));
+                    .ifPresentOrElse(
+                            booking -> sendRefundNotification(completedRefund, booking.getId(), booking.getBookingReference(), booking.getFlightId()),
+                            () -> sendRefundNotification(completedRefund, completedRefund.getBookingId(), completedRefund.getBookingReference(), null)
+                    );
             return toDto(completedRefund);
         }
 
@@ -501,7 +625,7 @@ public class RefundServiceImpl implements RefundService {
         Refund refund = refundRepository.findById(refundId)
                 .orElseThrow(() -> new ResourceNotFoundException("Refund", "id", refundId));
 
-        if (!isAdmin && !refund.getUserId().equals(userId)) {
+        if (!isAdmin && !java.util.Objects.equals(refund.getUserId(), userId)) {
             // Strict IDOR protection
             throw new ResourceNotFoundException("Refund", "id", refundId);
         }
@@ -514,7 +638,7 @@ public class RefundServiceImpl implements RefundService {
         Refund refund = refundRepository.findFirstByBookingIdOrderByCreatedAtDesc(bookingId)
                 .orElseThrow(() -> new ResourceNotFoundException("Refund", "bookingId", bookingId));
 
-        if (!isAdmin && !refund.getUserId().equals(userId)) {
+        if (!isAdmin && !java.util.Objects.equals(refund.getUserId(), userId)) {
             // Strict IDOR protection
             throw new ResourceNotFoundException("Refund", "bookingId", bookingId);
         }
@@ -533,16 +657,18 @@ public class RefundServiceImpl implements RefundService {
         return PageResponse.from(page.map(this::toDto));
     }
 
-    private void sendRefundNotification(Refund refund, Booking booking) {
+    private void sendRefundNotification(Refund refund, String bookingId, String bookingReference, String flightId) {
         try {
-            String subject = String.format("SmartTravel Refund Processed: %s (PNR: %s)", refund.getRefundNumber(), booking.getBookingReference());
-            String body = String.format("Dear Passenger,\n\nA refund of INR %.2f has been successfully processed for booking PNR %s.\nRefund Reference: %s\nGateway Reference: %s\nAmount should reflect in your source payment account within 3-5 business days.",
-                    refund.getAmount(), booking.getBookingReference(), refund.getRefundNumber(), refund.getGatewayRefundId());
+            String pnr = bookingReference != null ? bookingReference : bookingId;
+            String gatewayRef = refund.getGatewayRefundId() != null ? refund.getGatewayRefundId() : "DEMO-SIMULATED";
+            String subject = String.format("SmartTravel Refund Processed: %s (Ref: %s)", refund.getRefundNumber(), pnr);
+            String body = String.format("Dear Traveler,\n\nA refund of INR %.2f has been successfully processed for booking %s.\nRefund Reference: %s\nGateway Reference: %s\nAmount should reflect in your source payment account within 3-5 business days.",
+                    refund.getAmount(), pnr, refund.getRefundNumber(), gatewayRef);
 
             notificationService.sendNotification(NotificationSendRequest.builder()
                     .userId(refund.getUserId())
-                    .bookingId(booking.getId())
-                    .flightId(booking.getFlightId())
+                    .bookingId(bookingId)
+                    .flightId(flightId)
                     .notificationType(NotificationType.REFUND_COMPLETED)
                     .channel(NotificationChannel.EMAIL)
                     .subject(subject)
