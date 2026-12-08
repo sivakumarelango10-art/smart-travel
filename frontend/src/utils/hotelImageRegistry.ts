@@ -173,3 +173,20 @@ export function resolveHotelPhotos(hotel?: {
   // Fallback distinct photo
   return ['https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80'];
 }
+
+/**
+ * Ask Unsplash for a smaller rendition of a photo. Card thumbnails render at
+ * roughly 400px wide, so fetching the 1200px gallery size wastes bandwidth.
+ * Non-Unsplash URLs are returned unchanged.
+ */
+export function sizedPhotoUrl(url: string | undefined, width: number): string | undefined {
+  if (!url || !url.includes('images.unsplash.com')) return url;
+  try {
+    const u = new URL(url);
+    u.searchParams.set('w', String(width));
+    if (!u.searchParams.has('auto')) u.searchParams.set('auto', 'format');
+    return u.toString();
+  } catch {
+    return url;
+  }
+}

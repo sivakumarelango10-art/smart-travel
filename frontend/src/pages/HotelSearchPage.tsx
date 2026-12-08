@@ -7,11 +7,15 @@ import { hotelService } from '../services/hotelService';
 import { HotelCardSkeleton } from '../components/HotelCardSkeleton';
 import { ImageWithFallback } from '../components/ImageWithFallback';
 import { AnimatedPrice } from '../components/AnimatedPrice';
-import { Panorama360Viewer } from '../components/Panorama360Viewer';
 import { recommendationService } from '../services/recommendationService';
-import { resolveHotelPhotos } from '../utils/hotelImageRegistry';
+import { resolveHotelPhotos, sizedPhotoUrl } from '../utils/hotelImageRegistry';
 import { staggerContainerVariants, cardEntranceVariants } from '../lib/motion';
 import { resolveSafePanoramaUrl, resolveDistinctPanorama } from '../utils/panoramaRegistry';
+
+// three.js is large; load the 360° viewer only when a tour is opened.
+const Panorama360Viewer = React.lazy(() =>
+  import('../components/Panorama360Viewer').then((m) => ({ default: m.Panorama360Viewer }))
+);
 
 export const HotelSearchPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -461,7 +465,7 @@ export const HotelSearchPage: React.FC = () => {
           >
             {filteredHotels.map((hotel, hIdx) => {
               const photos = resolveHotelPhotos(hotel);
-              const thumbnail = photos[0];
+              const thumbnail = sizedPhotoUrl(photos[0], 640);
               const propertyPano = resolveDistinctPanorama(
                 hotel.id,
                 'LOBBY',
@@ -612,14 +616,16 @@ export const HotelSearchPage: React.FC = () => {
 
       {/* 360 Panorama Modal Viewer */}
       {active360 && (
-        <Panorama360Viewer
-          isOpen={!!active360}
-          panoramaUrl={active360.url}
-          title={active360.title}
-          subtitle={active360.subtitle}
-          roomCategory={active360.category}
-          onClose={() => setActive360(null)}
-        />
+        <React.Suspense fallback={null}>
+          <Panorama360Viewer
+            isOpen={!!active360}
+            panoramaUrl={active360.url}
+            title={active360.title}
+            subtitle={active360.subtitle}
+            roomCategory={active360.category}
+            onClose={() => setActive360(null)}
+          />
+        </React.Suspense>
       )}
     </div>
   );

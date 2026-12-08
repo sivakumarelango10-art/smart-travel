@@ -32,13 +32,17 @@ import { StarRating } from '../components/StarRating';
 import { ReviewSection } from '../components/ReviewSection';
 import { RecommendationsSection } from '../components/RecommendationsSection';
 import { ImageWithFallback } from '../components/ImageWithFallback';
-import { Panorama360Viewer } from '../components/Panorama360Viewer';
 import { HotelReservationModal } from '../components/HotelReservationModal';
 import { recommendationService } from '../services/recommendationService';
 import { useAuth } from '../context/AuthContext';
 import { resolveHotelPhotos } from '../utils/hotelImageRegistry';
 import { useHotelRoomWebSocket } from '../hooks/useHotelRoomWebSocket';
 import { resolveSafePanoramaUrl, resolveDistinctPanorama } from '../utils/panoramaRegistry';
+
+// three.js is large; load the 360° viewer only when a tour is opened.
+const Panorama360Viewer = React.lazy(() =>
+  import('../components/Panorama360Viewer').then((m) => ({ default: m.Panorama360Viewer }))
+);
 
 export const HotelDetailsPage: React.FC = () => {
   const { hotelId } = useParams<{ hotelId: string }>();
@@ -820,14 +824,16 @@ export const HotelDetailsPage: React.FC = () => {
 
       {/* 360° EQUIRECTANGULAR PANORAMA VIEWER MODAL */}
       {active360 && (
-        <Panorama360Viewer
-          isOpen={!!active360}
-          panoramaUrl={active360.url}
-          title={active360.title}
-          subtitle={active360.subtitle}
-          roomCategory={active360.category}
-          onClose={() => setActive360(null)}
-        />
+        <React.Suspense fallback={null}>
+          <Panorama360Viewer
+            isOpen={!!active360}
+            panoramaUrl={active360.url}
+            title={active360.title}
+            subtitle={active360.subtitle}
+            roomCategory={active360.category}
+            onClose={() => setActive360(null)}
+          />
+        </React.Suspense>
       )}
 
       {/* HOTEL RESERVATION MODAL (LOGGED IN) */}
