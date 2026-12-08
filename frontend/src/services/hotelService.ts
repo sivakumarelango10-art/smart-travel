@@ -22,7 +22,7 @@ function getStorage<T>(key: string): { timestamp: number; data: T } | null {
     if (parsed && Date.now() - parsed.timestamp < CACHE_TTL_MS) {
       return parsed;
     }
-  } catch {}
+  } catch { }
   return null;
 }
 
@@ -32,7 +32,7 @@ function setStorage<T>(key: string, data: { timestamp: number; data: T }): void 
   } catch {
     try {
       sessionStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(data));
-    } catch {}
+    } catch { }
   }
 }
 
@@ -145,7 +145,7 @@ export const hotelService = {
 
     if (cached) {
       // Revalidate in background while returning cached data immediately
-      networkPromise.catch(() => {});
+      networkPromise.catch(() => { });
       return cached;
     }
 
@@ -202,7 +202,7 @@ export const hotelService = {
       });
 
     if (cached) {
-      networkPromise.catch(() => {});
+      networkPromise.catch(() => { });
       return cached;
     }
 
@@ -297,7 +297,7 @@ export const hotelService = {
     let localBookings: import('../types/hotel').HotelBooking[] = [];
     try {
       localBookings = JSON.parse(localStorage.getItem('smarttravel_local_hotel_bookings') || '[]');
-    } catch {}
+    } catch { }
 
     const combinedMap = new Map<string, import('../types/hotel').HotelBooking>();
     localBookings.forEach((b) => {

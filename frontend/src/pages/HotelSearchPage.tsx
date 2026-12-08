@@ -34,6 +34,9 @@ export const HotelSearchPage: React.FC = () => {
   const [loading, setLoading] = useState(initialData.content.length === 0);
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(initialData.totalPages);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [retryAttempt, setRetryAttempt] = useState(0);
+  const [reloadKey, setReloadKey] = useState(0);
 
   // Active 360 Panorama Modal
   const [active360, setActive360] = useState<{ url: string; title: string; subtitle?: string; category?: string } | null>(null);
@@ -65,13 +68,36 @@ export const HotelSearchPage: React.FC = () => {
       setLoading(true);
     }
 
-    hotelService
-      .searchHotels(searchObj)
+    setLoadError(null);
+    setRetryAttempt(0);
+
+    // The backend can take a while to wake from a cold start; retry with backoff
+    // instead of showing an empty "No Hotels Found" state after a single failure.
+    const fetchWithRetry = async () => {
+      const delays = [0, 3000, 6000, 10000];
+      let lastErr: unknown;
+      for (let attempt = 0; attempt < delays.length; attempt++) {
+        if (!isCurrent) return null;
+        if (delays[attempt]) {
+          setRetryAttempt(attempt);
+          await new Promise((r) => setTimeout(r, delays[attempt]));
+          if (!isCurrent) return null;
+        }
+        try {
+          return await hotelService.searchHotels(searchObj);
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      throw lastErr;
+    };
+
+    fetchWithRetry()
       .then((res) => {
-        if (isCurrent && res && res.content && res.content.length > 0) {
+        if (isCurrent && res && Array.isArray(res.content)) {
           setHotels(res.content);
-          setTotalCount(res.totalElements);
-          setTotalPages(res.totalPages);
+          setTotalCount(res.totalElements ?? res.content.length);
+          setTotalPages(res.totalPages ?? 1);
 
           if (city.trim()) {
             recommendationService.trackActivity({
@@ -86,6 +112,7 @@ export const HotelSearchPage: React.FC = () => {
       .catch((err) => {
         if (isCurrent) {
           console.error('Failed to search hotels', err);
+          setLoadError('We could not reach the hotel catalog. The server may still be starting up.');
         }
       })
       .finally(() => {
@@ -97,7 +124,7 @@ export const HotelSearchPage: React.FC = () => {
     return () => {
       isCurrent = false;
     };
-  }, [city, minStars, maxPrice, page]);
+  }, [city, minStars, maxPrice, page, reloadKey]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -233,11 +260,10 @@ export const HotelSearchPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setOnly360(!only360)}
-              className={`w-full h-full min-h-[46px] rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                only360
-                  ? 'bg-amber-400/20 border-amber-400 text-amber-400 shadow-glow-gold'
-                  : 'bg-[#181A22] border-white/10 text-slate-300 hover:bg-[#1F222E]'
-              }`}
+              className={`w-full h-full min-h-[46px] rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${only360
+                ? 'bg-amber-400/20 border-amber-400 text-amber-400 shadow-glow-gold'
+                : 'bg-[#181A22] border-white/10 text-slate-300 hover:bg-[#1F222E]'
+                }`}
             >
               <Compass className="w-3.5 h-3.5" />
               <span>360° Tours</span>
@@ -269,11 +295,10 @@ export const HotelSearchPage: React.FC = () => {
                   setPage(0);
                   setSemanticResult(null);
                 }}
-                className={`px-3 py-1 rounded-full text-xs font-bold shrink-0 transition ${
-                  isSelected
-                    ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-black shadow-glow-gold'
-                    : 'bg-[#181A22] text-slate-300 hover:bg-[#1F222E] border border-white/10'
-                }`}
+                className={`px-3 py-1 rounded-full text-xs font-bold shrink-0 transition ${isSelected
+                  ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-black shadow-glow-gold'
+                  : 'bg-[#181A22] text-slate-300 hover:bg-[#1F222E] border border-white/10'
+                  }`}
               >
                 {c}
               </button>
@@ -382,10 +407,29 @@ export const HotelSearchPage: React.FC = () => {
         </div>
 
         {(loading || semanticLoading) ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {[1, 2, 3, 4, 5, 6].map((i) => (
-              <HotelCardSkeleton key={i} />
-            ))}
+          <div className="space-y-4">
+            {retryAttempt > 0 && (
+              <p className="text-xs text-amber-400 font-bold">
+                Waking up the hotel server… retrying (attempt {retryAttempt + 1} of 4)
+              </p>
+            )}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {[1, 2, 3, 4, 5, 6].map((i) => (
+                <HotelCardSkeleton key={i} />
+              ))}
+            </div>
+          </div>
+        ) : loadError && filteredHotels.length === 0 ? (
+          <div className="p-12 rounded-2xl bg-[#14161F] border border-white/10 text-center space-y-4 shadow-xl">
+            <h3 className="text-lg font-black text-white">Hotels Are Loading Slowly</h3>
+            <p className="text-xs text-slate-400 max-w-sm mx-auto">{loadError}</p>
+            <button
+              type="button"
+              onClick={() => setReloadKey((k) => k + 1)}
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-black text-xs font-extrabold transition shadow-glow-gold"
+            >
+              Try Again
+            </button>
           </div>
         ) : filteredHotels.length === 0 ? (
           <div className="p-12 rounded-2xl bg-[#14161F] border border-white/10 text-center space-y-4 shadow-xl">
